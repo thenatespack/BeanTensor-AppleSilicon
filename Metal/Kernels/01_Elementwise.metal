@@ -187,6 +187,16 @@ inline float bt_ew_apply(float a, float b) {
     } else if (Op == BT_EW_DIV) {
         r = a / b;
     } else {
+        // GPU pow returns the default NaN; follow the CPU: a NaN operand's
+        // payload, quieted (the exponent's when both are NaN), except
+        // pow(1, NaN) = 1 and pow(NaN, +-0) = 1. Zero test on bits: a
+        // subnormal exponent is not 0.
+        if (isnan(b)) {
+            return a == 1.0f ? 1.0f : bt_quiet_nan(b);
+        }
+        if (isnan(a)) {
+            return bt_f32_zero(as_type<uint>(b)) ? 1.0f : bt_quiet_nan(a);
+        }
         return precise::pow(a, b);
     }
     const uint ua = as_type<uint>(a);
@@ -209,12 +219,18 @@ inline float bt_ew_apply(float a, float b) {
 // 0 Exp, 1 Log, 2 Sigmoid, 3 Tanh — same formulas as the CUDA kernels.
 template<uint Op>
 inline float bt_ew_unary_apply(float v) {
+    // GPU transcendentals return the default NaN; the CPU keeps a NaN input's
+    // payload: quieted for exp and tanh, unchanged for log, and with the sign
+    // flipped for sigmoid (its exp(-v) negates the NaN).
+    if (bt_is_nan_bits(v)) {
+        if (Op == 1) {
+            return v;
+        }
+        return bt_quiet_nan(Op == 2 ? as_type<float>(as_type<uint>(v) ^ 0x80000000u) : v);
+    }
     if (Op == 0) {
         return precise::exp(v);
     } else if (Op == 1) {
-        if (bt_is_nan_bits(v)) {
-            return v; // the CPU log returns a NaN input unchanged
-        }
         // A subnormal input would be flushed to 0 (log -> -inf): rebuild it
         // as m * 2^-149 from the bits (int -> float is exact for m < 2^23).
         const uint u = as_type<uint>(v);

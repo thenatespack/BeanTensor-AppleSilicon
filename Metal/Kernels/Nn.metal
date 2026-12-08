@@ -29,7 +29,8 @@ kernel void bt_bias_add(device S* out [[buffer(0)]],
                         const device S* bias [[buffer(2)]],
                         constant uint& cols [[buffer(3)]],
                         uint i [[thread_position_in_grid]]) {
-    out[i] = bt_narrow<S>(bt_widen(in[i]) + bt_widen(bias[i % cols]));
+    // The CPU-exact add (subnormals, NaN payloads) from 01_Elementwise.metal.
+    out[i] = bt_narrow<S>(bt_ew_apply<BT_EW_ADD>(bt_widen(in[i]), bt_widen(bias[i % cols])));
 }
 BT_INSTANTIATE_FLOAT(bt_bias_add, bias_add)
 

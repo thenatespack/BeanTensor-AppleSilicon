@@ -78,7 +78,7 @@ kernel void bt_bias_add_nchw(device S* out [[buffer(0)]],
                              constant BtConv& s [[buffer(2)]],
                              uint idx [[thread_position_in_grid]]) {
     const uint k = (idx / (s.Hout * s.Wout)) % s.K;
-    out[idx] = bt_narrow<S>(bt_widen(out[idx]) + bt_widen(bias[k]));
+    out[idx] = bt_narrow<S>(bt_ew_apply<BT_EW_ADD>(bt_widen(out[idx]), bt_widen(bias[k])));
 }
 BT_INSTANTIATE_FLOAT(bt_bias_add_nchw, bias_add_nchw)
 

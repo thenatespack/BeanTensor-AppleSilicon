@@ -1,6 +1,8 @@
 // Shared helpers for every BeanTensor Metal kernel. The Metal/Kernels/*.metal
 // files are concatenated in name order into one library, so this file (00_)
-// comes first and everything below is visible to the rest.
+// comes first and everything below is visible to the rest; 01_Elementwise
+// follows, so its CPU-exact arithmetic (bt_ew_apply) is visible to the other
+// kernel files too.
 //
 // Storage types: float (Float32), bt_f16 (Float16), bt_bf16 (BFloat16). Half
 // types are stored as raw bits and widened to float for arithmetic; narrowing
@@ -20,9 +22,10 @@ constant float BT_FP16_MIN = -65504.0f;
 inline float bt_widen(float v) { return v; }
 inline float bt_widen(bt_f16 v) {
     // The hardware half -> float conversion canonicalizes NaNs; build a NaN's
-    // float bits directly so its sign and payload survive, as on the CPU.
+    // float bits directly so its sign and payload survive, quieted, as the
+    // CPU widen does.
     if ((v.bits & 0x7C00u) == 0x7C00u && (v.bits & 0x03FFu) != 0u) {
-        return as_type<float>((uint(v.bits & 0x8000u) << 16) | 0x7F800000u | (uint(v.bits & 0x03FFu) << 13));
+        return as_type<float>((uint(v.bits & 0x8000u) << 16) | 0x7FC00000u | (uint(v.bits & 0x03FFu) << 13));
     }
     return float(as_type<half>(v.bits));
 }
