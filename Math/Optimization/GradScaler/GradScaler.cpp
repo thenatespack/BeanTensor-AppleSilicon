@@ -32,7 +32,7 @@ namespace BeanTensor::Optimization::detail {
     void gradscaler_div_scalar_inplace_gpu(Tensors::Tensor&, float64_t);
 }
 
-#if !defined(USE_HIP) && !defined(USE_CUDA)
+#if !defined(USE_HIP) && !defined(USE_CUDA) && !defined(USE_METAL)
 namespace BeanTensor::Optimization::detail {
     /**
      * @brief CPU-only build stub for the GPU in-place divide. Always throws.

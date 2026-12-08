@@ -28,6 +28,11 @@ namespace BeanTensor::ErrorHandling {
          * @brief Exception thrown when a function is not yet implemented.
          */
         NotImplemented() : std::logic_error("Function not yet implemented") { }
+        /**
+         * @brief Exception thrown when a function is not yet implemented, naming what is missing.
+         * @param what The missing feature, e.g. "relu_gpu on the Metal backend".
+         */
+        explicit NotImplemented(const std::string& what) : std::logic_error("Function not yet implemented: " + what) { }
     };
     class GPUTaskOnCPUBuild : public std::logic_error {
     public:

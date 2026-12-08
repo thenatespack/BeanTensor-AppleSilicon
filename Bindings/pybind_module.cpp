@@ -19,6 +19,8 @@
 #include <cuda_runtime.h>
 #elif defined(USE_HIP)
 #include <hip/hip_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 #include "Data/Csv.h"
@@ -637,7 +639,7 @@ namespace {
      *         Telemetry must never break the caller, hence no error path.
      */
     [[nodiscard]] py::object gpu_memory_dict() {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
         size_t free_bytes = 0;
         size_t total_bytes = 0;
 #endif
@@ -649,10 +651,21 @@ namespace {
         if (hipMemGetInfo(&free_bytes, &total_bytes) != hipSuccess) {
             return py::none();
         }
+#elif defined(USE_METAL)
+        if (!BeanTensor::Metal::device_available()) {
+            return py::none();
+        }
+        try {
+            const auto info = BeanTensor::Metal::memory_info();
+            free_bytes = info.free_bytes;
+            total_bytes = info.total_bytes;
+        } catch (...) {
+            return py::none();
+        }
 #else
         return py::none();
 #endif
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
         py::dict out;
         out["total_bytes"] = total_bytes;
         out["free_bytes"] = free_bytes;
@@ -682,6 +695,23 @@ namespace {
 
 PYBIND11_MODULE(beantensor, m) {
     m.attr("__version__") = "1.0.0rc2";
+    // Which GPU backend this module was built with: "cuda", "hip", "metal", or None.
+#if defined(USE_CUDA)
+    m.attr("gpu_backend") = "cuda";
+#elif defined(USE_HIP)
+    m.attr("gpu_backend") = "hip";
+#elif defined(USE_METAL)
+    m.attr("gpu_backend") = "metal";
+#else
+    m.attr("gpu_backend") = py::none();
+#endif
+    // False while the backend cannot yet run a training step (the Metal port
+    // is incremental: tensors move to the GPU before every op is ported).
+#if defined(USE_CUDA) || defined(USE_HIP)
+    m.attr("gpu_training_supported") = true;
+#else
+    m.attr("gpu_training_supported") = false;
+#endif
 
     py::enum_<DType>(m, "DType")
         .value("BFloat16", DType::BFloat16)

@@ -12,7 +12,7 @@
 #include "Helpers/Errors.h"
 #include "Tensor/DTypes.h"
 
-#if !defined(USE_HIP) && !defined(USE_CUDA)
+#if !defined(USE_HIP) && !defined(USE_CUDA) && !defined(USE_METAL)
 namespace BeanTensor::Tensors {
     class Tensor;
     namespace detail {

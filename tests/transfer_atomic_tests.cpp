@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Tensor/Tensor.h"
+#include "Helpers/Metal/MetalRuntime.h"
 
 namespace eh = BeanTensor::ErrorHandling;
 using BeanTensor::DataTypes::DType;
@@ -51,6 +52,8 @@ static bool runtime_gpu_present() {
         return false;
     }
     return count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -64,7 +67,7 @@ static void test_cpu_to_cpu_noop() {
     CHECK(eq32(x.at<float32_t>({1, 2}), 1.0f));
 }
 
-#if !defined(USE_CUDA) && !defined(USE_HIP)
+#if !defined(USE_CUDA) && !defined(USE_HIP) && !defined(USE_METAL)
 static void test_gpu_request_on_cpu_build_throws() {
     auto x = Tensor({2}, DType::Float32, Device::CPU);
     x.set_one();
@@ -106,7 +109,7 @@ static void test_classification() {
     CHECK(d2h_copy.fallback_meaningless);
 }
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 static void test_h2d_roundtrip_data_intact() {
     auto x = Tensor({2, 3}, DType::Float32, Device::CPU, false);
     for (size_t i = 0; i < x.dim(0); ++i) {
@@ -332,12 +335,12 @@ static void test_grad_transfer_failure_non_sticky() {
 
 int main() {
     test_cpu_to_cpu_noop();
-#if !defined(USE_CUDA) && !defined(USE_HIP)
+#if !defined(USE_CUDA) && !defined(USE_HIP) && !defined(USE_METAL)
     test_gpu_request_on_cpu_build_throws();
 #endif
     test_classification();
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     if (runtime_gpu_present()) {
         test_h2d_roundtrip_data_intact();
         test_h2d_alloc_failure_source_unchanged();

@@ -21,6 +21,7 @@
 #include "Helpers/CPUThreading.h"
 #include "Helpers/Errors.h"
 #include "Helpers/Hardware.h"
+#include "Helpers/Metal/MetalRuntime.h"
 #include "Helpers/OOMPolicy.h"
 #include "Intrinsics/Dispatcher.h"
 #include "Intrinsics/Native/DTypeConversions.h"
@@ -430,6 +431,8 @@ namespace BeanTensor::Tensors {
                 HIP_CHECK_ERROR(hipMemcpy(clone.data, this->data, this->nbytes, hipMemcpyDeviceToDevice));
 #elif defined(USE_CUDA)
                 CUDA_CHECK_ERROR(cudaMemcpy(clone.data, this->data, this->nbytes, cudaMemcpyDeviceToDevice));
+#elif defined(USE_METAL)
+                Metal::copy(clone.data, this->data, this->nbytes);
 #else
                 throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -510,7 +513,7 @@ namespace BeanTensor::Tensors {
         // intact until the destination allocation and copy have succeeded.
         kill_buffer();
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
         const auto elem_bytes = DataTypes::dtype_bytes(this->dtype);
         const auto src_offset_bytes = this->offset * elem_bytes;
         const auto* const src = static_cast<const uint8_t*>(this->data) + src_offset_bytes;
@@ -518,7 +521,7 @@ namespace BeanTensor::Tensors {
 #endif
 
         if (this->device == Device::CPU && new_device == Device::GPU) {
-#if !defined(USE_CUDA) && !defined(USE_HIP)
+#if !defined(USE_CUDA) && !defined(USE_HIP) && !defined(USE_METAL)
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #else
             bool temp_allocated = false;
@@ -533,6 +536,8 @@ namespace BeanTensor::Tensors {
 #elif defined(USE_HIP)
                     HIP_CHECK_ERROR(hipSetDevice(0));
                     HIP_CHECK_ERROR(hipMalloc(&dst, this->nbytes));
+#elif defined(USE_METAL)
+                    dst = Metal::allocate(this->nbytes);
 #endif
                     temp_allocated = true;
                     try {
@@ -543,6 +548,8 @@ namespace BeanTensor::Tensors {
                         CUDA_CHECK_ERROR(cudaMemcpy(dst, src, this->nbytes, cudaMemcpyHostToDevice));
 #elif defined(USE_HIP)
                         HIP_CHECK_ERROR(hipMemcpy(dst, src, this->nbytes, hipMemcpyHostToDevice));
+#elif defined(USE_METAL)
+                        Metal::copy(dst, src, this->nbytes);
 #endif
                     } catch (...) {
                         if (dst != nullptr) {
@@ -550,6 +557,8 @@ namespace BeanTensor::Tensors {
                             (void)cudaFree(dst);
 #elif defined(USE_HIP)
                             (void)hipFree(dst);
+#elif defined(USE_METAL)
+                            Metal::release_quiet(dst);
 #endif
                         }
                         throw;
@@ -575,6 +584,8 @@ namespace BeanTensor::Tensors {
                 (void)cudaFree(dst);
 #elif defined(USE_HIP)
                 (void)hipFree(dst);
+#elif defined(USE_METAL)
+                Metal::release_quiet(dst);
 #endif
                 throw;
             }
@@ -589,7 +600,7 @@ namespace BeanTensor::Tensors {
             this->data = dst;
 #endif
         } else if (this->device == Device::GPU && new_device == Device::CPU) {
-#if !defined(USE_CUDA) && !defined(USE_HIP)
+#if !defined(USE_CUDA) && !defined(USE_HIP) && !defined(USE_METAL)
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #else
             bool temp_allocated = false;
@@ -611,6 +622,8 @@ namespace BeanTensor::Tensors {
                         CUDA_CHECK_ERROR(cudaMemcpy(dst, src, this->nbytes, cudaMemcpyDeviceToHost));
 #elif defined(USE_HIP)
                         HIP_CHECK_ERROR(hipMemcpy(dst, src, this->nbytes, hipMemcpyDeviceToHost));
+#elif defined(USE_METAL)
+                        Metal::copy(dst, src, this->nbytes);
 #endif
                     } catch (...) {
                         if (dst != nullptr) {
@@ -764,6 +777,22 @@ namespace BeanTensor::Tensors {
             }
             it->second(os, host_buf, this->shape, this->dims, this->ndim, this->offset, 0);
             bt_aligned_free(host_buf);
+#elif defined(USE_METAL)
+            Metal::synchronize();
+            auto span_elems = size_t{0};
+            if (this->numel != 0) {
+                span_elems = this->offset + 1;
+                for (auto d = size_t{0}; d < this->ndim; ++d) {
+                    span_elems += (this->shape[d] - 1) * this->dims[d];
+                }
+            }
+            const auto span_bytes = span_elems * DataTypes::dtype_bytes(this->dtype);
+            void* host_buf = bt_aligned_alloc(span_bytes);
+            if (span_bytes != 0) {
+                Metal::copy(host_buf, this->data, span_bytes);
+            }
+            it->second(os, host_buf, this->shape, this->dims, this->ndim, this->offset, 0);
+            bt_aligned_free(host_buf);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -792,6 +821,10 @@ namespace BeanTensor::Tensors {
                 this->convert_buffer_size = 0;
 #elif defined(USE_CUDA)
                 CUDA_CHECK_ERROR(cudaFree(this->convert_buffer));
+                this->convert_buffer = nullptr;
+                this->convert_buffer_size = 0;
+#elif defined(USE_METAL)
+                Metal::release(this->convert_buffer);
                 this->convert_buffer = nullptr;
                 this->convert_buffer_size = 0;
 #else
@@ -826,6 +859,8 @@ namespace BeanTensor::Tensors {
             HIP_CHECK_ERROR(hipFree(this->data));
 #elif defined(USE_CUDA)
             CUDA_CHECK_ERROR(cudaFree(this->data));
+#elif defined(USE_METAL)
+            Metal::release(this->data);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -850,6 +885,8 @@ namespace BeanTensor::Tensors {
             (void)hipFree(this->data);
 #elif defined(USE_CUDA)
             (void)cudaFree(this->data);
+#elif defined(USE_METAL)
+            Metal::release_quiet(this->data);
 #endif
             this->data = nullptr;
         }
@@ -861,6 +898,8 @@ namespace BeanTensor::Tensors {
                 (void)hipFree(this->convert_buffer);
 #elif defined(USE_CUDA)
                 (void)cudaFree(this->convert_buffer);
+#elif defined(USE_METAL)
+                Metal::release_quiet(this->convert_buffer);
 #endif
             }
             this->convert_buffer = nullptr;
@@ -953,6 +992,24 @@ namespace BeanTensor::Tensors {
             this->kill_gpu_data();
             this->kill_buffer();
             this->data = new_data;
+#elif defined(USE_METAL)
+            void* new_data = Metal::allocate(this->nbytes);
+            try {
+                if (this->numel != 0) {
+                    if (this->is_contiguous) {
+                        Metal::copy(new_data, src, this->nbytes);
+                    } else {
+                        detail::gather_view_strided(parent->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, new_data,
+                            [](const uint8_t* s, uint8_t* d, const size_t bytes) { Metal::copy(d, s, bytes); });
+                    }
+                }
+            } catch (...) {
+                Metal::release_quiet(new_data);
+                throw;
+            }
+            this->kill_gpu_data();
+            this->kill_buffer();
+            this->data = new_data;
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -1026,6 +1083,8 @@ namespace BeanTensor::Tensors {
             HIP_CHECK_ERROR(hipMemcpy(dst, static_cast<uint8_t*>(this->data) + elem_offset * bytes, bytes, hipMemcpyDeviceToHost));
 #elif defined(USE_CUDA)
             CUDA_CHECK_ERROR(cudaMemcpy(dst, static_cast<uint8_t*>(this->data) + elem_offset * bytes, bytes, cudaMemcpyDeviceToHost));
+#elif defined(USE_METAL)
+            Metal::copy(dst, static_cast<uint8_t*>(this->data) + elem_offset * bytes, bytes);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -1052,6 +1111,8 @@ namespace BeanTensor::Tensors {
             HIP_CHECK_ERROR(hipMemcpy(static_cast<uint8_t*>(this->data) + elem_offset * bytes, src, bytes, hipMemcpyHostToDevice));
 #elif defined(USE_CUDA)
             CUDA_CHECK_ERROR(cudaMemcpy(static_cast<uint8_t*>(this->data) + elem_offset * bytes, src, bytes, cudaMemcpyHostToDevice));
+#elif defined(USE_METAL)
+            Metal::copy(static_cast<uint8_t*>(this->data) + elem_offset * bytes, src, bytes);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif
@@ -1233,6 +1294,8 @@ namespace BeanTensor::Tensors {
             CUDA_CHECK_ERROR(cudaMalloc(&this->data, this->nbytes));
 #elif defined(USE_HIP)
             HIP_CHECK_ERROR(hipMalloc(&this->data, this->nbytes));
+#elif defined(USE_METAL)
+            this->data = Metal::allocate(this->nbytes);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
 #endif

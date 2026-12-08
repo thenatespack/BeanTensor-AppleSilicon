@@ -864,6 +864,11 @@ class GpuMemoryTest(unittest.TestCase):
             self.assertGreater(mem["total_bytes"], 0)
             self.assertGreaterEqual(mem["used_bytes"], 0)
             self.assertLessEqual(mem["used_bytes"], mem["total_bytes"])
+        elif bt.gpu_backend is not None and not bt.gpu_training_supported:
+            # A live device whose backend cannot train yet (incomplete Metal
+            # port): memory telemetry is still reported for that device.
+            self.assertIsInstance(mem, dict)
+            self.assertGreater(mem["total_bytes"], 0)
         else:
             self.assertIsNone(mem)
 

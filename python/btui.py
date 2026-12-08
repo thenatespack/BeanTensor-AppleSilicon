@@ -55,6 +55,12 @@ def probe_gpu() -> bool:
     and see whether the engine allows it (no backend, no driver, or a busy
     device all read as unavailable). The result is cached for the process."""
     if not _GPU_PROBE["done"]:
+        if not getattr(bt, "gpu_training_supported", True):
+            # The build has a GPU backend that cannot train yet (an incomplete
+            # Metal port): offering GPU training would fail on the first op.
+            _GPU_PROBE["available"] = False
+            _GPU_PROBE["done"] = True
+            return False
         try:
             bt.Tensor.from_numpy(np.zeros(1, dtype=np.float32)).to(bt.Device.GPU)
             _GPU_PROBE["available"] = True

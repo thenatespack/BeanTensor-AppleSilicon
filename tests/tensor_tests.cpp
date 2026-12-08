@@ -26,6 +26,7 @@
 #include "Intrinsics/Native/DTypeConversions.h"
 #include "Intrinsics/Shared/SharedIntrinsics.h"
 #include "Tensor/Tensor.h"
+#include "Helpers/Metal/MetalRuntime.h"
 
 #if defined(USE_HIP)
 #include <hip/hip_runtime.h>
@@ -52,6 +53,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -961,7 +964,7 @@ static void test_at_cpu() {
 }
 
 static void test_gpu() {
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (!gpu_available()) {
         std::cout << "GPU tests skipped (no device)\n";
         return;
@@ -1710,6 +1713,8 @@ static void test_indexing_gpu() {
     threw = false;
     try { [[maybe_unused]] auto bad = cpu_src.gather(1, gpu_g); } catch (const BeanTensor::ErrorHandling::MismatchedDevices&) { threw = true; }
     CHECK(threw);
+#elif defined(USE_METAL)
+    std::cout << "indexing GPU tests skipped (index_select/gather not ported to Metal yet)\n";
 #else
     std::cout << "indexing GPU tests skipped (CPU-only build)\n";
 #endif
@@ -1721,7 +1726,7 @@ static void test_indexing_gpu() {
 // forever (hung on Linear construction in demos/mnist.cpp). The staged values must
 // also match a CPU fill with the same seed bit for bit.
 static void test_random_gpu_chunked() {
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (!gpu_available()) {
         std::cout << "GPU chunked random test skipped (no device)\n";
         return;

@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 4.2)
 
-set(BEANTENSOR_BACKEND "CPU" CACHE STRING "GPU backend: CPU, CUDA, or HIP")
-set_property(CACHE BEANTENSOR_BACKEND PROPERTY STRINGS CPU CUDA HIP)
+set(BEANTENSOR_BACKEND "CPU" CACHE STRING "GPU backend: CPU, CUDA, HIP, or METAL")
+set_property(CACHE BEANTENSOR_BACKEND PROPERTY STRINGS CPU CUDA HIP METAL)
 option(USE_STRIX_HALO "Build with Xilinx StrixHalo NPU backend" OFF)
 option(BUILD_PYTHON_BINDINGS "Build the pybind11 'beantensor' Python module (requires pybind11 from pip)" OFF)
 
 string(TOUPPER "${BEANTENSOR_BACKEND}" BEANTENSOR_BACKEND)
-if (NOT BEANTENSOR_BACKEND MATCHES "^(CPU|CUDA|HIP)$")
-    message(FATAL_ERROR "BEANTENSOR_BACKEND must be CPU, CUDA, or HIP (got '${BEANTENSOR_BACKEND}').")
+if (NOT BEANTENSOR_BACKEND MATCHES "^(CPU|CUDA|HIP|METAL)$")
+    message(FATAL_ERROR "BEANTENSOR_BACKEND must be CPU, CUDA, HIP, or METAL (got '${BEANTENSOR_BACKEND}').")
 endif()
 # Cache entries from the old boolean-flag interface are inert; a stale
 # USE_CUDA=ON must not look like it selected a backend.
@@ -16,10 +16,17 @@ if (DEFINED CACHE{USE_CUDA} OR DEFINED CACHE{USE_HIP})
 endif()
 set(USE_CUDA OFF)
 set(USE_HIP OFF)
+set(USE_METAL OFF)
 if (BEANTENSOR_BACKEND STREQUAL "CUDA")
     set(USE_CUDA ON)
 elseif (BEANTENSOR_BACKEND STREQUAL "HIP")
     set(USE_HIP ON)
+elseif (BEANTENSOR_BACKEND STREQUAL "METAL")
+    set(USE_METAL ON)
+endif()
+
+if (USE_METAL AND NOT APPLE)
+    message(FATAL_ERROR "The METAL backend is macOS-only.")
 endif()
 
 if (USE_HIP AND WIN32)
@@ -29,7 +36,7 @@ if (USE_HIP AND WIN32)
     # does not exist on this platform either.
     message(FATAL_ERROR "The HIP backend is Linux-only: it requires rocBLAS, which AMD does not ship for Windows. Build CPU-only (the default) or use -DBEANTENSOR_BACKEND=CUDA instead.")
 endif()
-if (NOT USE_HIP AND NOT USE_CUDA AND NOT USE_STRIX_HALO)
+if (NOT USE_HIP AND NOT USE_CUDA AND NOT USE_METAL AND NOT USE_STRIX_HALO)
     message(STATUS "No GPU backend selected — building CPU-only.")
 endif()
 
@@ -98,6 +105,11 @@ elseif (USE_HIP)
     # headers use std::bit_cast (C++20) and constexpr std::isnan (C++23).
     set(CMAKE_HIP_STANDARD 23)
     set(CMAKE_HIP_STANDARD_REQUIRED ON)
+elseif (USE_METAL)
+    # The Metal runtime layer (Helpers/Metal/MetalRuntime.mm) is Objective-C++.
+    project(BeanTensorV5 VERSION 1.0.0 LANGUAGES CXX OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 23)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 else()
     project(BeanTensorV5 VERSION 1.0.0 LANGUAGES CXX)
 endif()
@@ -706,6 +718,26 @@ elseif (USE_HIP)
             Math/Normalization/BatchNorm/BatchNormHIP.cpp
             Math/Autograd/BatchNormG/BatchNormGHIP.cpp
     )
+elseif(USE_METAL)
+    # MSL kernel sources are embedded as strings and compiled at first use
+    # (MTLDevice newLibraryWithSource), so no offline Metal toolchain is needed.
+    file(GLOB BT_METAL_SHADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Metal/Kernels/*.metal")
+    list(SORT BT_METAL_SHADERS)
+    set(BT_METAL_EMBED "${CMAKE_BINARY_DIR}/generated/MetalShaderSource.cpp")
+    add_custom_command(
+            OUTPUT "${BT_METAL_EMBED}"
+            COMMAND ${CMAKE_COMMAND} "-DOUT=${BT_METAL_EMBED}" "-DSOURCES=${BT_METAL_SHADERS}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/EmbedMetalShaders.cmake"
+            DEPENDS ${BT_METAL_SHADERS} "${CMAKE_SOURCE_DIR}/cmake/EmbedMetalShaders.cmake"
+            COMMENT "Embedding Metal shader sources"
+            VERBATIM
+    )
+    list(APPEND CORE_SOURCES
+            Helpers/Metal/MetalRuntime.mm
+            Tensor/Ops/TensorOpsMetal.cpp
+            Metal/MetalKernelStubs.cpp
+            "${BT_METAL_EMBED}"
+    )
 elseif(USE_STRIX_HALO)
     message(FATAL_ERROR "NotImplementedError - Core Sources")
 endif()
@@ -742,6 +774,14 @@ if(USE_CUDA)
 endif()
 if(USE_STRIX_HALO)
     target_compile_definitions(BeanTensorV5Core PRIVATE USE_STRIX_HALO)
+endif()
+if(USE_METAL)
+    message(STATUS "Backend: Metal")
+    # PUBLIC: every consumer (tests, demos, bindings) compiles the Metal
+    # branches of the shared headers, unlike CUDA/HIP's per-target defines.
+    target_compile_definitions(BeanTensorV5Core PUBLIC USE_METAL)
+    target_compile_options(BeanTensorV5Core PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_link_libraries(BeanTensorV5Core PUBLIC "-framework Metal" "-framework Foundation")
 endif()
 
 if(USE_HIP)
