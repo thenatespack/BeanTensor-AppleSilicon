@@ -231,9 +231,11 @@ function is_declarator_before(big, pos,    w, j, ch, end, start) {
         }
     }
     # Symbolic operators like operator=, operator+, operator->*.
-    if (ch ~ /[=+\-*/%^&|~!<>,.:]/) {
+    # The '/' is escaped: BSD awk (macOS) ends the regex literal at a bare
+    # '/' even inside a bracket expression; gawk accepts both spellings.
+    if (ch ~ /[=+\-*\/%^&|~!<>,.:]/) {
         k = j
-        while (k >= 1 && substr(big, k, 1) ~ /[=+\-*/%^&|~!<>,.:]/) {
+        while (k >= 1 && substr(big, k, 1) ~ /[=+\-*\/%^&|~!<>,.:]/) {
             k--
         }
         while (k >= 1 && substr(big, k, 1) ~ /[ \t\n]/) {

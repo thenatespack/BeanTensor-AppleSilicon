@@ -25,6 +25,19 @@
 #include <unistd.h>
 #elif defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+// Declared here instead of including <sys/sysctl.h>: that header drags in
+// <sys/proc.h>, whose struct-field macros (p_back, p_forw, ...) would leak
+// into every TU that includes this header. Signature matches the SDK's.
+extern "C" int sysctlbyname(const char*, void*, size_t*, void*, size_t);
+#endif
+
+// CPUID (and every x86 ISA probe) exists only on x86. Off x86 the feature set
+// is empty, so every dispatcher takes its scalar kernel.
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+#define BT_HW_X86 1
+#else
+#define BT_HW_X86 0
 #endif
 
 #if defined(_MSC_VER)
@@ -214,6 +227,8 @@ namespace detail {
         constexpr size_t kMaxSaneBytes = size_t{1} * 1024u * 1024u * 1024u;
         constexpr size_t kFallbackBytes = size_t{16} * 1024u * 1024u;
 
+#if BT_HW_X86
+
         // Probe one deterministic cache leaf across all its subleafs; returns the
         // largest data (type 1) or unified (type 3) cache size in bytes, 0 if none.
         const auto probe_deterministic = [](const uint32_t leaf, const uint32_t max_leaf) -> size_t {
@@ -277,6 +292,23 @@ namespace detail {
                 llc = static_cast<size_t>((edx >> 18) & 0x3FFFu) * 512u * 1024u;
             }
         }
+#elif defined(__APPLE__)
+        // Apple Silicon reports no L3 to userspace (the system-level cache is
+        // not exposed); the largest CPU-visible cache is the performance
+        // cluster's shared L2 (hw.perflevel0.*). hw.l2cachesize/hw.l3cachesize
+        // cover single-perflevel and Intel Macs. Take the maximum.
+        size_t llc = 0;
+        for (const char* const name : {"hw.perflevel0.l2cachesize", "hw.l3cachesize", "hw.l2cachesize"}) {
+            uint64_t value = 0;
+            size_t len = sizeof(value);
+            if (sysctlbyname(name, &value, &len, nullptr, 0) == 0 && len <= sizeof(value)) {
+                llc = std::max(llc, static_cast<size_t>(value));
+            }
+        }
+#else
+        // No portable user-space cache query; take the fallback below.
+        size_t llc = 0;
+#endif
         if (llc < kMinSaneBytes || llc > kMaxSaneBytes) {
             llc = kFallbackBytes;
         }
@@ -611,3 +643,4 @@ namespace detail {
 }
 
 #undef BT_ALWAYS_INLINE
+#undef BT_HW_X86

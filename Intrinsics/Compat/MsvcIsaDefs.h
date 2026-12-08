@@ -162,7 +162,12 @@ namespace bt_msvc_isa_detail {
 
 #else
 
+// <cpuid.h> exists only for x86 targets; Hardware.h gates every CPUID use on
+// the same condition. The cast macros below are referenced only by the AVX
+// TUs, which are not built off x86.
+#if defined(__x86_64__) || defined(__i386__)
 #include <cpuid.h>
+#endif
 
 #define BT_SI512_TO_PBH(v) reinterpret_cast<__m512bh>(v)
 #define BT_PBH_TO_SI256(v) reinterpret_cast<__m256i>(v)

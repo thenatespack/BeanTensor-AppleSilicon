@@ -187,6 +187,33 @@ add_compile_options(
 )
 endif()
 
+# Target architecture. The AVX2/AVX-512 kernel TUs and the CPUID probes in
+# Helpers/Hardware.h exist only on x86-64; every other target (Apple Silicon,
+# Linux/Windows ARM64) builds the scalar kernels alone. On Apple the target is
+# CMAKE_OSX_ARCHITECTURES when set (cross builds from either host), otherwise
+# the host processor. A universal (multi-arch) build would need the x86 TUs in
+# one slice and not the other, which a single source list cannot express.
+if (APPLE AND CMAKE_OSX_ARCHITECTURES)
+    list(LENGTH CMAKE_OSX_ARCHITECTURES BT_OSX_ARCH_COUNT)
+    if (BT_OSX_ARCH_COUNT GREATER 1)
+        message(FATAL_ERROR "Universal builds are not supported (CMAKE_OSX_ARCHITECTURES='${CMAKE_OSX_ARCHITECTURES}'). Configure one architecture per build directory.")
+    endif()
+    set(BT_TARGET_ARCH "${CMAKE_OSX_ARCHITECTURES}")
+else()
+    set(BT_TARGET_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+string(TOLOWER "${BT_TARGET_ARCH}" BT_TARGET_ARCH)
+if (BT_TARGET_ARCH MATCHES "^(x86_64|amd64|x64)$")
+    set(BT_ARCH_X86 ON)
+else()
+    set(BT_ARCH_X86 OFF)
+endif()
+message(STATUS "Target architecture: ${BT_TARGET_ARCH} (x86 SIMD kernels: ${BT_ARCH_X86})")
+if (NOT BT_ARCH_X86 AND USE_HIP)
+    # The HIP branch below hard-codes x86 host ISA flags next to --offload-arch.
+    message(FATAL_ERROR "The HIP backend is x86-64 only (target '${BT_TARGET_ARCH}').")
+endif()
+
 # ISA flag translation. The per-file kernel TUs carry their ISA in the flags;
 # MSVC has no -m<isa> switches, so the same tiers map to /arch:<level> plus the
 # ISA availability macros GCC would define (the sources test them in #if
@@ -213,6 +240,16 @@ else()
     set(BT_FP_CONTRACT_OFF "-ffp-contract=off")
     set(BT_O2 "-O2")
     set(BT_O3 "-O3")
+endif()
+# No x86 ISA tiers off x86: every consumer of these lists (the per-file kernel
+# properties, DispatchFeatures.cpp, the test/benchmark targets) then compiles
+# with the target's baseline ISA. The per-file BT_FP_CONTRACT_OFF pins are
+# kept; other TUs use the compiler's default contraction, as on x86.
+if (NOT BT_ARCH_X86)
+    foreach (isa_var IN ITEMS BT_ISA_AVX2 BT_ISA_AVX2_FMA BT_ISA_AVX512 BT_ISA_AVX512_BF16
+                              BT_ISA_AVX512_EW BT_ISA_AVX512_FULL BT_ISA_AVX512_DISPATCH)
+        set(${isa_var} "")
+    endforeach()
 endif()
 
 if (USE_HIP)
@@ -671,6 +708,16 @@ elseif (USE_HIP)
     )
 elseif(USE_STRIX_HALO)
     message(FATAL_ERROR "NotImplementedError - Core Sources")
+endif()
+
+if (NOT BT_ARCH_X86)
+    # The AVX TUs are x86-only. The scalar dispatchers and tests still name
+    # their entry points, so a generated stub TU defines every one of them:
+    # the *_available() probes return false (the dispatchers never take a SIMD
+    # path) and the kernels trap if reached. Regenerate it with
+    # scripts/gen_x86_kernel_stubs.py after changing an AVX kernel header.
+    list(FILTER CORE_SOURCES EXCLUDE REGEX "AVX(2|512)")
+    list(APPEND CORE_SOURCES Intrinsics/Compat/X86KernelStubs.cpp)
 endif()
 
 add_library(BeanTensorV5Core STATIC ${CORE_SOURCES})
