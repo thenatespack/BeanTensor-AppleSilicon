@@ -355,15 +355,26 @@ namespace BeanTensor::Tensors {
             const auto* t = ready.back();
             ready.pop_back();
             auto* const n = t->node;
-            // Every consumer has delivered, but a consumer's backward may
-            // still be running on the pool (conv2d's node queues its body as
-            // a task whose future lands on its inputs, t included, not on
-            // t->grad) and accumulate into t->grad when it finishes. Drain t,
-            // then t->grad, so the node reads the complete gradient.
+            // Every consumer has delivered, but nodes may queue their body on
+            // the pool (conv2d does, with the future on its inputs only) and
+            // accumulate into an input's grad when it finishes. The drain
+            // below settles that before the next node fires; t->grad is
+            // drained too so this node reads the complete gradient.
             t->sync();
             t->grad->sync();
             n->_backward_fn(n, t->grad, n->_inputs, n->_n_inputs, grad_dtype);
             ++fired;
+            // Settle the node's queued body before the next node fires: two
+            // bodies accumulating into the same grad concurrently (two convs
+            // reading one tensor, or a weight shared by two convs) would race
+            // on that buffer, including the first-delta adoption of a leaf's
+            // grad, and sync() hands a pending list to only one waiter.
+            for_each_graph_input(n, [](Tensor* in) {
+                in->sync();
+                if (in->grad != nullptr) {
+                    in->grad->sync();
+                }
+            });
             for_each_graph_input(n, [&ready](Tensor* in) {
                 if (in->node != nullptr && --in->node->_n_outputs_pending == 0) {
                     ready.push_back(in);

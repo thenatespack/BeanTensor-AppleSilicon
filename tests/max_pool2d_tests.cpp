@@ -118,6 +118,43 @@ static void test_first_max_tie() {
     CHECK(eq32(x.gradient().at<float32_t>({0, 0, 1, 1}), 0.0f));
 }
 
+// NaN beats every number and the first NaN wins, even when numbers follow it
+// in the window; an all -inf window routes its gradient to the window origin
+// (not to plane element (0,0), which lies outside every window but the first).
+static void test_nan_and_masked_windows(const Device dev) {
+    const auto nan = std::numeric_limits<float32_t>::quiet_NaN();
+    const auto ninf = -std::numeric_limits<float32_t>::infinity();
+    // {1,1,2,6}, three 2x2 windows: [5 NaN; 3 1], all -inf, all -inf.
+    const float32_t vals[2][6] = {{5.0f, nan, ninf, ninf, ninf, ninf}, {3.0f, 1.0f, ninf, ninf, ninf, ninf}};
+    auto host = Tensor({1, 1, 2, 6}, DType::Float32, Device::CPU);
+    for (size_t h = 0; h < 2; ++h) {
+        for (size_t w = 0; w < 6; ++w) {
+            host.set<float32_t>({0, 0, h, w}, vals[h][w]);
+        }
+    }
+    auto x = host.clone(true);
+    if (dev == Device::GPU) {
+        x.to(Device::GPU);
+    }
+    x.set_requires_grad(true);
+    auto y = x.max_pool2d(2, 2);
+    auto loss = y.sum();
+    loss.backward(DType::Float32);
+    auto yh = y.clone(true);
+    yh.to(Device::CPU);
+    auto gh = x.gradient().clone(true);
+    gh.to(Device::CPU);
+    CHECK(std::isnan(yh.at<float32_t>({0, 0, 0, 0})));
+    CHECK(yh.at<float32_t>({0, 0, 0, 1}) == ninf);
+    CHECK(yh.at<float32_t>({0, 0, 0, 2}) == ninf);
+    for (size_t h = 0; h < 2; ++h) {
+        for (size_t w = 0; w < 6; ++w) {
+            const auto expected = (h == 0 && (w == 1 || w == 2 || w == 4)) ? 1.0f : 0.0f;
+            CHECK(eq32(gh.at<float32_t>({0, 0, h, w}), expected));
+        }
+    }
+}
+
 static void test_backward_routing() {
     const auto N = size_t{1};
     const auto C = size_t{2};
@@ -438,6 +475,10 @@ int main() {
     test_forward_values();
     test_floor_geometry();
     test_first_max_tie();
+    test_nan_and_masked_windows(Device::CPU);
+    if (gpu_available()) {
+        test_nan_and_masked_windows(Device::GPU);
+    }
     test_backward_routing();
     test_overlapping_stride();
     test_pool_size_partitioning();

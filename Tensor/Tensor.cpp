@@ -7,6 +7,7 @@
  */
 #include "Tensor.h"
 
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <random>
@@ -400,7 +401,10 @@ namespace BeanTensor::Tensors {
     /**
      * Clone this tensor. Autograd state is not copied: the clone keeps
      * requires_grad but gets no grad, node, or parents (it is a fresh leaf).
-     * @param hard_copy Deep-copy the buffer (true) or share it as a view (false).
+     * A hard copy is contiguous and holds this tensor's elements (a view's
+     * offset and strides honored); a soft clone is a view with this tensor's
+     * offset and strides.
+     * @param hard_copy Deep-copy the elements (true) or share the buffer as a view (false).
      * @return The cloned tensor.
      */
     Tensor Tensor::clone(const bool hard_copy) {
@@ -414,36 +418,63 @@ namespace BeanTensor::Tensors {
         auto clone = Tensor(new_shape, this->dtype, this->device, this->requires_grad);
         sync(); // the source must settle before its data is read/shared
 
-        if (device == Device::CPU) {
-            if (hard_copy) {
-                clone.owns_data = true;
-                memcpy(clone.data, this->data, this->nbytes);
-            } else {
-                clone.owns_data = false;
-                clone.data = this->data;
-                this->children.emplace_back(&clone);
-                clone.view_parents.emplace_back(this);
-            }
-        } else if (device == Device::GPU) {
-            if (hard_copy) {
-                clone.owns_data = true;
-#if defined(USE_HIP)
-                HIP_CHECK_ERROR(hipMemcpy(clone.data, this->data, this->nbytes, hipMemcpyDeviceToDevice));
-#elif defined(USE_CUDA)
-                CUDA_CHECK_ERROR(cudaMemcpy(clone.data, this->data, this->nbytes, cudaMemcpyDeviceToDevice));
-#elif defined(USE_METAL)
-                Metal::copy(clone.data, this->data, this->nbytes);
-#else
-                throw ErrorHandling::GPUTaskOnCPUBuild();
-#endif
-            } else {
-                clone.owns_data = false;
-                clone.data = this->data;
-                this->children.emplace_back(&clone);
-                clone.view_parents.emplace_back(this);
-            }
-        } else [[unlikely]] {
+        if (device != Device::CPU && device != Device::GPU) [[unlikely]] {
             throw ErrorHandling::UnReachableCode();
+        }
+        if (!hard_copy) {
+            // A view of this tensor's storage: drop the buffer the constructor
+            // allocated and share this tensor's, offset and strides included.
+            clone.kill_cpu_data();
+            clone.kill_gpu_data();
+            clone.owns_data = false;
+            clone.data = this->data;
+            clone.offset = this->offset;
+            std::copy(this->dims, this->dims + this->ndim, clone.dims);
+            clone.is_contiguous = this->is_contiguous;
+            this->children.emplace_back(&clone);
+            clone.view_parents.emplace_back(this);
+            return clone;
+        }
+        clone.owns_data = true;
+        if (this->numel == 0) {
+            return clone;
+        }
+        // A view's elements start at offset and may be strided: copy them into
+        // the clone's contiguous buffer.
+        const auto elem_bytes = DataTypes::dtype_bytes(this->dtype);
+        const auto* const src = static_cast<const uint8_t*>(this->data) + this->offset * elem_bytes;
+        if (device == Device::CPU) {
+            if (this->is_contiguous) {
+                memcpy(clone.data, src, this->nbytes);
+            } else {
+                detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, clone.data,
+                    [](const uint8_t* s, uint8_t* d, const size_t bytes) { memcpy(d, s, bytes); });
+            }
+        } else {
+#if defined(USE_HIP)
+            if (this->is_contiguous) {
+                HIP_CHECK_ERROR(hipMemcpy(clone.data, src, this->nbytes, hipMemcpyDeviceToDevice));
+            } else {
+                detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, clone.data,
+                    [](const uint8_t* s, uint8_t* d, const size_t bytes) { HIP_CHECK_ERROR(hipMemcpy(d, s, bytes, hipMemcpyDeviceToDevice)); });
+            }
+#elif defined(USE_CUDA)
+            if (this->is_contiguous) {
+                CUDA_CHECK_ERROR(cudaMemcpy(clone.data, src, this->nbytes, cudaMemcpyDeviceToDevice));
+            } else {
+                detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, clone.data,
+                    [](const uint8_t* s, uint8_t* d, const size_t bytes) { CUDA_CHECK_ERROR(cudaMemcpy(d, s, bytes, cudaMemcpyDeviceToDevice)); });
+            }
+#elif defined(USE_METAL)
+            if (this->is_contiguous) {
+                Metal::copy(clone.data, src, this->nbytes);
+            } else {
+                detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, clone.data,
+                    [](const uint8_t* s, uint8_t* d, const size_t bytes) { Metal::copy(d, s, bytes); });
+            }
+#else
+            throw ErrorHandling::GPUTaskOnCPUBuild();
+#endif
         }
         return clone;
     }

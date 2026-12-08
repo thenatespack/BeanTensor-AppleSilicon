@@ -69,8 +69,8 @@ namespace BeanTensor::Tensors::detail {
                 } else {
                     best_v = std::numeric_limits<T>::lowest();
                 }
-                auto best_h = size_t{0};
-                auto best_w = size_t{0};
+                auto best_h = h0;
+                auto best_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -83,7 +83,7 @@ namespace BeanTensor::Tensors::detail {
                                     best_h = h;
                                     best_w = w;
                                 }
-                            } else if (bt_dev_std::isnan(best_v) || v > best_v) {
+                            } else if (v > best_v) {
                                 best_v = v;
                                 best_h = h;
                                 best_w = w;
@@ -121,8 +121,8 @@ namespace BeanTensor::Tensors::detail {
                 const auto h0 = oh * stride;
                 const auto w0 = ow * stride;
                 auto best_v = -std::numeric_limits<float32_t>::infinity();
-                auto best_h = size_t{0};
-                auto best_w = size_t{0};
+                auto best_h = h0;
+                auto best_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -135,7 +135,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_h = h;
                                 best_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_v) || v > best_v) {
+                        } else if (v > best_v) {
                             best_v = v;
                             best_h = h;
                             best_w = w;
@@ -170,10 +170,10 @@ namespace BeanTensor::Tensors::detail {
                 const auto w0 = ow * stride;
                 auto best_lo_v = -std::numeric_limits<float32_t>::infinity();
                 auto best_hi_v = -std::numeric_limits<float32_t>::infinity();
-                auto best_lo_h = size_t{0};
-                auto best_lo_w = size_t{0};
-                auto best_hi_h = size_t{0};
-                auto best_hi_w = size_t{0};
+                auto best_lo_h = h0;
+                auto best_lo_w = w0;
+                auto best_hi_h = h0;
+                auto best_hi_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -187,7 +187,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_lo_h = h;
                                 best_lo_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_lo_v) || lo > best_lo_v) {
+                        } else if (lo > best_lo_v) {
                             best_lo_v = lo;
                             best_lo_h = h;
                             best_lo_w = w;
@@ -198,7 +198,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_hi_h = h;
                                 best_hi_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_hi_v) || hi > best_hi_v) {
+                        } else if (hi > best_hi_v) {
                             best_hi_v = hi;
                             best_hi_h = h;
                             best_hi_w = w;
@@ -231,10 +231,10 @@ namespace BeanTensor::Tensors::detail {
                 const auto w0 = ow * stride;
                 auto best_lo = int8_t{-8};
                 auto best_hi = int8_t{-8};
-                auto best_lo_h = size_t{0};
-                auto best_lo_w = size_t{0};
-                auto best_hi_h = size_t{0};
-                auto best_hi_w = size_t{0};
+                auto best_lo_h = h0;
+                auto best_lo_w = w0;
+                auto best_hi_h = h0;
+                auto best_hi_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -293,8 +293,8 @@ namespace BeanTensor::Tensors::detail {
                 } else {
                     best_v = std::numeric_limits<T>::lowest();
                 }
-                auto best_h = size_t{0};
-                auto best_w = size_t{0};
+                auto best_h = h0;
+                auto best_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -307,7 +307,7 @@ namespace BeanTensor::Tensors::detail {
                                     best_h = h;
                                     best_w = w;
                                 }
-                            } else if (bt_dev_std::isnan(best_v) || v > best_v) {
+                            } else if (v > best_v) {
                                 best_v = v;
                                 best_h = h;
                                 best_w = w;
@@ -353,8 +353,8 @@ namespace BeanTensor::Tensors::detail {
                 const auto h0 = oh * stride;
                 const auto w0 = ow * stride;
                 auto best_v = -std::numeric_limits<float32_t>::infinity();
-                auto best_h = size_t{0};
-                auto best_w = size_t{0};
+                auto best_h = h0;
+                auto best_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -367,7 +367,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_h = h;
                                 best_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_v) || v > best_v) {
+                        } else if (v > best_v) {
                             best_v = v;
                             best_h = h;
                             best_w = w;
@@ -404,10 +404,10 @@ namespace BeanTensor::Tensors::detail {
                 const auto w0 = ow * stride;
                 auto best_lo_v = -std::numeric_limits<float32_t>::infinity();
                 auto best_hi_v = -std::numeric_limits<float32_t>::infinity();
-                auto best_lo_h = size_t{0};
-                auto best_lo_w = size_t{0};
-                auto best_hi_h = size_t{0};
-                auto best_hi_w = size_t{0};
+                auto best_lo_h = h0;
+                auto best_lo_w = w0;
+                auto best_hi_h = h0;
+                auto best_hi_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -421,7 +421,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_lo_h = h;
                                 best_lo_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_lo_v) || lo > best_lo_v) {
+                        } else if (lo > best_lo_v) {
                             best_lo_v = lo;
                             best_lo_h = h;
                             best_lo_w = w;
@@ -432,7 +432,7 @@ namespace BeanTensor::Tensors::detail {
                                 best_hi_h = h;
                                 best_hi_w = w;
                             }
-                        } else if (bt_dev_std::isnan(best_hi_v) || hi > best_hi_v) {
+                        } else if (hi > best_hi_v) {
                             best_hi_v = hi;
                             best_hi_h = h;
                             best_hi_w = w;
@@ -479,10 +479,10 @@ namespace BeanTensor::Tensors::detail {
                 const auto w0 = ow * stride;
                 auto best_lo = int8_t{-8};
                 auto best_hi = int8_t{-8};
-                auto best_lo_h = size_t{0};
-                auto best_lo_w = size_t{0};
-                auto best_hi_h = size_t{0};
-                auto best_hi_w = size_t{0};
+                auto best_lo_h = h0;
+                auto best_lo_w = w0;
+                auto best_hi_h = h0;
+                auto best_hi_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;

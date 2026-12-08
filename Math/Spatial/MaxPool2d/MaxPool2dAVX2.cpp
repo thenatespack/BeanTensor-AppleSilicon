@@ -46,8 +46,8 @@ namespace BeanTensor::Math::Spatial {
                 } else {
                     best_v = std::numeric_limits<T>::lowest();
                 }
-                auto best_h = size_t{0};
-                auto best_w = size_t{0};
+                auto best_h = h0;
+                auto best_w = w0;
                 for (auto kh = size_t{0}; kh < kernel; ++kh) {
                     for (auto kw = size_t{0}; kw < kernel; ++kw) {
                         const auto h = h0 + kh;
@@ -60,7 +60,7 @@ namespace BeanTensor::Math::Spatial {
                                     best_h = h;
                                     best_w = w;
                                 }
-                            } else if (bt_dev_std::isnan(best_v) || v > best_v) {
+                            } else if (v > best_v) {
                                 best_v = v;
                                 best_h = h;
                                 best_w = w;

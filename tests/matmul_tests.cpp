@@ -957,6 +957,44 @@ static void test_matmul_device_mismatch() {
 }
 #endif
 
+// A row-slice view starts at a nonzero offset: matmul and clone(true) must
+// read rows 2..4, not 0..2; clone(true) of a column slice (strided) gathers it.
+static void test_matmul_offset_view(const Device dev) {
+    auto host = Tensor({6, 4}, DType::Float32, Device::CPU);
+    for (size_t r = 0; r < 6; ++r) {
+        for (size_t c = 0; c < 4; ++c) {
+            host.set<float32_t>({r, c}, static_cast<float32_t>(r * 10 + c));
+        }
+    }
+    auto ones = Tensor({4, 1}, DType::Float32, Device::CPU);
+    ones.set_one();
+    auto x = host.clone(true);
+    if (dev == Device::GPU) {
+        x.to(Device::GPU);
+        ones.to(Device::GPU);
+    }
+    auto rows = x.slice({{2, 5}, {0, 4}});
+    auto prod = rows.matmul(ones);
+    prod.to(Device::CPU);
+    auto rows_copy = rows.clone(true);
+    rows_copy.to(Device::CPU);
+    auto cols = x.slice({{0, 6}, {1, 3}});
+    auto cols_copy = cols.clone(true);
+    cols_copy.to(Device::CPU);
+    for (size_t r = 0; r < 3; ++r) {
+        // Row r of the view is input row r + 2: sum of (r+2)*10 + c over c = 0..3.
+        CHECK(near(prod.at<float32_t>({r, 0}), static_cast<float32_t>(((r + 2) * 10) * 4 + 6), 0.0));
+        for (size_t c = 0; c < 4; ++c) {
+            CHECK(near(rows_copy.at<float32_t>({r, c}), static_cast<float32_t>((r + 2) * 10 + c), 0.0));
+        }
+    }
+    for (size_t r = 0; r < 6; ++r) {
+        for (size_t c = 0; c < 2; ++c) {
+            CHECK(near(cols_copy.at<float32_t>({r, c}), static_cast<float32_t>(r * 10 + c + 1), 0.0));
+        }
+    }
+}
+
 int main() {
     test_matmul_cpu_f32_exact();
     test_matmul_cpu_f64_identity();
@@ -972,6 +1010,7 @@ int main() {
     test_matmul_cpu_int_batched();
     test_matmul_cpu_int4x2();
     test_matmul_argument_validation();
+    test_matmul_offset_view(Device::CPU);
 #if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_matmul_gpu_f32();
@@ -981,6 +1020,7 @@ int main() {
         test_matmul_gpu_int();
         test_matmul_gpu_int4x2();
         test_matmul_device_mismatch();
+        test_matmul_offset_view(Device::GPU);
     } else {
         std::cout << "GPU not available — skipping GPU matmul tests\n";
     }

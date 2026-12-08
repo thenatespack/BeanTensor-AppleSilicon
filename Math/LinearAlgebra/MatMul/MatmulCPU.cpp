@@ -478,92 +478,92 @@ namespace BeanTensor::Tensors::detail {
         switch (a.dtype) {
             case DType::Float32: {
                 launch_gemm_units<float32_t>(pick_gemm_kernel<float32_t>(),
-                                             static_cast<const float32_t*>(a.data), static_cast<const float32_t*>(b.data),
-                                             static_cast<float32_t*>(out.data), batch, m, k, n, a, b, out);
+                                             static_cast<const float32_t*>(a.data) + a.offset, static_cast<const float32_t*>(b.data) + b.offset,
+                                             static_cast<float32_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Float64: {
                 launch_gemm_units<float64_t>(pick_gemm_kernel<float64_t>(),
-                                             static_cast<const float64_t*>(a.data), static_cast<const float64_t*>(b.data),
-                                             static_cast<float64_t*>(out.data), batch, m, k, n, a, b, out);
+                                             static_cast<const float64_t*>(a.data) + a.offset, static_cast<const float64_t*>(b.data) + b.offset,
+                                             static_cast<float64_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Float16: {
                 launch_gemm_units<float16_t>(pick_gemm_kernel<float16_t>(),
-                                             static_cast<const float16_t*>(a.data), static_cast<const float16_t*>(b.data),
-                                             static_cast<float16_t*>(out.data), batch, m, k, n, a, b, out);
+                                             static_cast<const float16_t*>(a.data) + a.offset, static_cast<const float16_t*>(b.data) + b.offset,
+                                             static_cast<float16_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::BFloat16: {
                 launch_gemm_units<bfloat16_t>(pick_gemm_kernel<bfloat16_t>(),
-                                              static_cast<const bfloat16_t*>(a.data), static_cast<const bfloat16_t*>(b.data),
-                                              static_cast<bfloat16_t*>(out.data), batch, m, k, n, a, b, out);
+                                              static_cast<const bfloat16_t*>(a.data) + a.offset, static_cast<const bfloat16_t*>(b.data) + b.offset,
+                                              static_cast<bfloat16_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Float16x2: {
                 launch_gemm_units<float16x2_t>(pick_gemm_kernel<float16x2_t>(),
-                                               static_cast<const float16x2_t*>(a.data), static_cast<const float16x2_t*>(b.data),
-                                               static_cast<float16x2_t*>(out.data), batch, m, k, n, a, b, out);
+                                               static_cast<const float16x2_t*>(a.data) + a.offset, static_cast<const float16x2_t*>(b.data) + b.offset,
+                                               static_cast<float16x2_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::BFloat16x2: {
                 launch_gemm_units<bfloat16x2_t>(pick_gemm_kernel<bfloat16x2_t>(),
-                                                static_cast<const bfloat16x2_t*>(a.data), static_cast<const bfloat16x2_t*>(b.data),
-                                                static_cast<bfloat16x2_t*>(out.data), batch, m, k, n, a, b, out);
+                                                static_cast<const bfloat16x2_t*>(a.data) + a.offset, static_cast<const bfloat16x2_t*>(b.data) + b.offset,
+                                                static_cast<bfloat16x2_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Int8: {
                 launch_gemm_units<int8_t>(pick_gemm_kernel<int8_t>(),
-                                          static_cast<const int8_t*>(a.data), static_cast<const int8_t*>(b.data),
-                                          static_cast<int8_t*>(out.data), batch, m, k, n, a, b, out);
+                                          static_cast<const int8_t*>(a.data) + a.offset, static_cast<const int8_t*>(b.data) + b.offset,
+                                          static_cast<int8_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::UInt8: {
                 launch_gemm_units<uint8_t>(pick_gemm_kernel<uint8_t>(),
-                                           static_cast<const uint8_t*>(a.data), static_cast<const uint8_t*>(b.data),
-                                           static_cast<uint8_t*>(out.data), batch, m, k, n, a, b, out);
+                                           static_cast<const uint8_t*>(a.data) + a.offset, static_cast<const uint8_t*>(b.data) + b.offset,
+                                           static_cast<uint8_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Int16: {
                 launch_gemm_units<int16_t>(pick_gemm_kernel<int16_t>(),
-                                           static_cast<const int16_t*>(a.data), static_cast<const int16_t*>(b.data),
-                                           static_cast<int16_t*>(out.data), batch, m, k, n, a, b, out);
+                                           static_cast<const int16_t*>(a.data) + a.offset, static_cast<const int16_t*>(b.data) + b.offset,
+                                           static_cast<int16_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::UInt16: {
                 launch_gemm_units<uint16_t>(pick_gemm_kernel<uint16_t>(),
-                                            static_cast<const uint16_t*>(a.data), static_cast<const uint16_t*>(b.data),
-                                            static_cast<uint16_t*>(out.data), batch, m, k, n, a, b, out);
+                                            static_cast<const uint16_t*>(a.data) + a.offset, static_cast<const uint16_t*>(b.data) + b.offset,
+                                            static_cast<uint16_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Int32: {
                 launch_gemm_units<int32_t>(pick_gemm_kernel<int32_t>(),
-                                           static_cast<const int32_t*>(a.data), static_cast<const int32_t*>(b.data),
-                                           static_cast<int32_t*>(out.data), batch, m, k, n, a, b, out);
+                                           static_cast<const int32_t*>(a.data) + a.offset, static_cast<const int32_t*>(b.data) + b.offset,
+                                           static_cast<int32_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::UInt32: {
                 launch_gemm_units<uint32_t>(pick_gemm_kernel<uint32_t>(),
-                                            static_cast<const uint32_t*>(a.data), static_cast<const uint32_t*>(b.data),
-                                            static_cast<uint32_t*>(out.data), batch, m, k, n, a, b, out);
+                                            static_cast<const uint32_t*>(a.data) + a.offset, static_cast<const uint32_t*>(b.data) + b.offset,
+                                            static_cast<uint32_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Int64: {
                 launch_gemm_units<int64_t>(pick_gemm_kernel<int64_t>(),
-                                           static_cast<const int64_t*>(a.data), static_cast<const int64_t*>(b.data),
-                                           static_cast<int64_t*>(out.data), batch, m, k, n, a, b, out);
+                                           static_cast<const int64_t*>(a.data) + a.offset, static_cast<const int64_t*>(b.data) + b.offset,
+                                           static_cast<int64_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::UInt64: {
                 launch_gemm_units<uint64_t>(pick_gemm_kernel<uint64_t>(),
-                                            static_cast<const uint64_t*>(a.data), static_cast<const uint64_t*>(b.data),
-                                            static_cast<uint64_t*>(out.data), batch, m, k, n, a, b, out);
+                                            static_cast<const uint64_t*>(a.data) + a.offset, static_cast<const uint64_t*>(b.data) + b.offset,
+                                            static_cast<uint64_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             case DType::Int4x2: {
                 launch_gemm_units<int4x2_t>(pick_gemm_kernel<int4x2_t>(),
-                                            static_cast<const int4x2_t*>(a.data), static_cast<const int4x2_t*>(b.data),
-                                            static_cast<int4x2_t*>(out.data), batch, m, k, n, a, b, out);
+                                            static_cast<const int4x2_t*>(a.data) + a.offset, static_cast<const int4x2_t*>(b.data) + b.offset,
+                                            static_cast<int4x2_t*>(out.data) + out.offset, batch, m, k, n, a, b, out);
                 break;
             }
             [[unlikely]] default: {
