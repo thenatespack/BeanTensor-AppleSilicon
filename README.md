@@ -2,6 +2,17 @@
 
 # BeanTensor
 
+> **Unofficial fork.** This is `BeanTensor-AppleSilicon`, a fork of [GreenBean657/BeanTensor](https://github.com/GreenBean657/BeanTensor) that adds Apple Silicon CPU support and a Metal GPU backend (branch `apple-metal-gpu`). It is not maintained by or affiliated with the upstream project. The changes were developed with the help of Claude (Anthropic).
+>
+> CNN benchmark on an Apple Silicon Mac (MNIST, 2 epochs, seed 1234, train + eval):
+>
+> | Setup | Test accuracy | Time |
+> |---|---|---|
+> | BeanTensor CPU | 97.77% | 19.7 s |
+> | BeanTensor Metal GPU | 97.68% | 5.52 s |
+> | PyTorch 2.15 CPU | 98.37% | 10.35 s |
+> | PyTorch 2.15 MPS GPU | 98.35% | 7.73 s |
+
 BeanTensor is a from-scratch C++23 tensor and machine-learning framework with CPU (scalar, AVX2, AVX-512), CUDA, and HIP/ROCm backends. It provides tensors, autograd, neural-network modules, and first-order optimizers built directly on the CUDA/ROCm runtimes and compiler intrinsics, with no external ML libraries.
 
 ## Build
