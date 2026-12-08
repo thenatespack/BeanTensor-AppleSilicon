@@ -1884,19 +1884,33 @@ static void test_sibling_alias_handoff(const Device dev, const bool move_owner) 
     }
 }
 
-// A pool task that waits on a GPU random() fill must not stall: the fill
-// used to run as a pool task that helping-waited on its own chunks, which
-// could run this task inline on top of the fill it waits for.
-static void test_pool_task_waits_on_gpu_random() {
-    for (int iter = 0; iter < 10; ++iter) {
-        Tensor o({1024, 512}, DType::Float32, Device::GPU);
+// A pool task that syncs a tensor with pending work must not stall. Library
+// tasks that helping-wait on their own chunks (convert_dtype's finalize, and
+// formerly GPU random()) could run such a task inline on top of themselves,
+// where it waited forever on the task beneath it (ThreadPoolStuck after 60s).
+// A large busy fill queued first keeps the helping waits long; the old pool
+// stalled within a few iterations at this size.
+static void test_pool_task_waits_on_pending_work(const Device dev) {
+    auto& pool = BeanTensor::Threading::GetCPUThreadPool();
+    for (int iter = 0; iter < 30; ++iter) {
+        Tensor busy({4096, 2048}, DType::Float32, Device::CPU);
+        busy.random(0.0, 1.0, iter);
+        Tensor o({2048, 1024}, DType::Float32, dev);
         o.set_zero();
         o.sync();
         auto a = o.clone(false);
         a.random(5.0, 6.0, iter);
-        auto done = BeanTensor::Threading::GetCPUThreadPool().submit([&a] { a.sync(); });
-        done.get();
+        pool.submit([&a] { a.sync(); }).get();
         CHECK(all_in_range(a));
+        Tensor c({2048, 1024}, DType::Float32, dev);
+        c.random(5.0, 6.0, iter);
+        c.sync();
+        c.convert_dtype(DType::Float64);
+        pool.submit([&c] { c.sync(); }).get();
+        c.convert_dtype(DType::Float32);
+        c.sync();
+        CHECK(all_in_range(c));
+        busy.sync();
     }
 }
 
@@ -1920,11 +1934,12 @@ int32_t main() {
     test_view_of_view_handoff(Device::CPU, false);
     test_fill_views(Device::CPU);
     test_sibling_alias_handoff(Device::CPU, false);
+    test_pool_task_waits_on_pending_work(Device::CPU);
     if (gpu_available()) {
         test_sibling_alias_handoff(Device::GPU, false);
         test_sibling_alias_handoff(Device::CPU, true);
         test_sibling_alias_handoff(Device::GPU, true);
-        test_pool_task_waits_on_gpu_random();
+        test_pool_task_waits_on_pending_work(Device::GPU);
         test_view_of_view_handoff(Device::GPU, false);
         test_view_of_view_handoff(Device::CPU, true);
         test_view_of_view_handoff(Device::GPU, true);

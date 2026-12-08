@@ -358,12 +358,11 @@ namespace BeanTensor::Tensors {
          * so sync() is safe to call from inside pool tasks — a blocking get()
          * there can wait on a task no free worker is able to reach. User
          * threads keep the plain blocking wait.
-         * @note A helping wait may run any queued task inline, on top of the
-         * task that is waiting. If that inlined task waits on the task beneath
-         * it, neither can finish (ThreadPoolStuck after the pool's timeout).
-         * The only library task that helping-waits is conv2d backward (on its
-         * output gradient), so a pool task of yours should not wait on the
-         * gradients of a backward() running concurrently on another thread.
+         * @note A helping wait runs a queued task inline only if it cannot be
+         * waiting on the waiting task (queued before every task on the
+         * worker's stack, or submitted by the innermost one); a pool task of
+         * yours that syncs a tensor whose work is still running is left to
+         * another worker instead of being stacked on top of that work.
          */
         void sync() const {
             std::vector<std::shared_future<void>> tasks;

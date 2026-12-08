@@ -25,7 +25,7 @@ Dtype conversion between devices and precisions follows a single bit-exact rule 
 
 Tensor operations are asynchronous. They queue work onto a thread pool and return immediately; errors surface when the tensor's `sync()` is called. You must call `sync()` before you read values with `at()`, print contents, or assume an operation has completed.
 
-Never call `sync()` from inside a pool worker: it is a documented deadlock. Inside pool tasks, use `Threading::HelpWait` instead of blocking on futures. `Tensor::to()` is blocking and syncs before it returns. Destructors drain any pending work and discard unobserved errors, so if you care about a failure, sync first.
+`sync()` is safe inside pool tasks: on a pool worker it waits through `Threading::HelpWait`, which keeps the worker running pool tasks until the futures are ready (inside your own pool tasks, use `HelpWait` rather than a blocking `get()` on futures too). A helping wait runs a queued task only if that task cannot be waiting on the waiting task: one queued before every task on the worker's stack, or one the innermost task submitted itself. Later tasks, such as a pool task of yours that syncs a tensor whose work is in progress, are left to other workers; only when every worker is help-waiting does it run any task, so the pool cannot stall. Never sync a tensor from inside a task that tensor itself is waiting on. `Tensor::to()` is blocking and syncs before it returns. Destructors drain any pending work and discard unobserved errors, so if you care about a failure, sync first.
 
 ## Python bindings
 
