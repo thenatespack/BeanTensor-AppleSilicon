@@ -15,6 +15,7 @@
 #include <future>
 #include <optional>
 #include <utility>
+#include <functional>
 #include <vector>
 
 #if defined(BEANTENSOR_TEST_FAULT_INJECTION)
@@ -2200,6 +2201,18 @@ namespace BeanTensor::Tensors {
         void notify_child(Tensor* parent);
 
         /**
+         * Fills write numel elements from the buffer base, which is only
+         * right for a tensor that starts there contiguously. For a view this
+         * runs `fill` on a contiguous stand-in instead: a non-owning alias at
+         * the view's first element when the view is contiguous, otherwise a
+         * fresh contiguous tensor whose elements are then scattered into the
+         * view's strided positions. Blocks until the fill has landed.
+         * @brief Route a fill on a view through a contiguous stand-in.
+         * @return false when this tensor is not a view (fill it directly).
+         */
+        bool fill_through_view(const std::function<void(Tensor&)>& fill);
+
+        /**
          * Remove this view from every parent it aliases. Shared by the
          * destructor and move assignment.
          */
@@ -2228,8 +2241,12 @@ namespace BeanTensor::Tensors {
                 return;
             }
             if (this->owns_data) {
-                for (const auto& i : this->children) {
-                    i->notify_child(this);
+                // Unlink each child as soon as it owns its copy: if a later
+                // child throws, the handed-off ones must not be handed off
+                // again (a retry of to(), or this tensor's death).
+                while (!this->children.empty()) {
+                    this->children.back()->notify_child(this);
+                    this->children.pop_back();
                 }
             } else {
                 for (const auto& i : this->children) {

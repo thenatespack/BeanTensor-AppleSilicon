@@ -961,6 +961,9 @@ namespace BeanTensor::Tensors {
      * @throws ErrorHandling::GPUTaskOnCPUBuild GPU tensor on a CPU-only build.
      */
     void Tensor::notify_child(Tensor* parent) {
+        // Settle this view's own pending writes before anything copies the
+        // buffer, its child views included (they only sync themselves).
+        this->sync();
         // Grandchildren first, while this view is untouched: a throw leaves
         // this view (and every grandchild not yet handled) aliasing the parent.
         while (!this->children.empty()) {
@@ -1218,6 +1221,9 @@ namespace BeanTensor::Tensors {
     void Tensor::random(const float64_t &min, const float64_t &max, std::optional<int64_t> seed) {
         sync();
         const auto s = seed.has_value() ? *seed : static_cast<int64_t>(Random::default_generator().draw_seed());
+        if (fill_through_view([&](Tensor& t) { t.random(min, max, s); })) {
+            return;
+        }
         if (this->device == Device::CPU) {
             using FillFn = void(*)(void*, size_t, size_t, float64_t, float64_t, const Tensor&);
             using DType = DataTypes::DType;
@@ -1254,8 +1260,53 @@ namespace BeanTensor::Tensors {
     /**
      * @brief Set every element of the tensor to one.
      */
+    bool Tensor::fill_through_view(const std::function<void(Tensor&)>& fill) {
+        if (this->offset == 0 && this->is_contiguous) {
+            return false;
+        }
+        const auto elem_bytes = DataTypes::dtype_bytes(this->dtype);
+        auto stand_in = Tensor(std::vector(this->shape, this->shape + this->ndim), this->dtype, this->device, false);
+        if (this->is_contiguous) {
+            stand_in.kill_cpu_data();
+            stand_in.kill_gpu_data();
+            stand_in.owns_data = false;
+            stand_in.data = static_cast<uint8_t*>(this->data) + this->offset * elem_bytes;
+            fill(stand_in);
+            stand_in.sync();
+            return true;
+        }
+        fill(stand_in);
+        stand_in.sync();
+        if (this->numel == 0) {
+            return true;
+        }
+        // gather_view_strided walks the view's runs in row-major order beside
+        // the contiguous buffer; copying each run the other way scatters.
+        if (this->device == Device::CPU) {
+            detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, stand_in.data,
+                [](const uint8_t* view_run, uint8_t* flat_run, const size_t bytes) { memcpy(const_cast<uint8_t*>(view_run), flat_run, bytes); });
+        } else {
+#if defined(USE_HIP)
+            detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, stand_in.data,
+                [](const uint8_t* view_run, uint8_t* flat_run, const size_t bytes) { HIP_CHECK_ERROR(hipMemcpy(const_cast<uint8_t*>(view_run), flat_run, bytes, hipMemcpyDeviceToDevice)); });
+#elif defined(USE_CUDA)
+            detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, stand_in.data,
+                [](const uint8_t* view_run, uint8_t* flat_run, const size_t bytes) { CUDA_CHECK_ERROR(cudaMemcpy(const_cast<uint8_t*>(view_run), flat_run, bytes, cudaMemcpyDeviceToDevice)); });
+#elif defined(USE_METAL)
+            detail::gather_view_strided(this->data, this->offset, this->shape, this->dims, this->ndim, this->numel, elem_bytes, stand_in.data,
+                [](const uint8_t* view_run, uint8_t* flat_run, const size_t bytes) { Metal::copy(const_cast<uint8_t*>(view_run), flat_run, bytes); });
+#else
+            throw ErrorHandling::GPUTaskOnCPUBuild();
+#endif
+        }
+        return true;
+    }
+
     void Tensor::set_one() {
         sync();
+        if (fill_through_view([](Tensor& t) { t.set_one(); })) {
+            return;
+        }
         if (this->device == Device::CPU) {
             using FillFn = void(*)(void*, size_t, const Tensor&);
             using DType = DataTypes::DType;
@@ -1352,6 +1403,9 @@ namespace BeanTensor::Tensors {
      */
     void Tensor::set_zero() {
         sync();
+        if (fill_through_view([](Tensor& t) { t.set_zero(); })) {
+            return;
+        }
         if (this->device == Device::CPU) {
             constexpr size_t inline_threshold = size_t{256} * 1024u;
             if (Threading::IsInPoolWorker() || this->nbytes <= inline_threshold) {

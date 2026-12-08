@@ -1755,48 +1755,80 @@ static void test_random_gpu_chunked() {
 }
 
 // Views of a view keep offsets/strides into the owner's buffer: when the
-// owner dies each must be materialized with its own layout (soft clone and
-// slice of a row view, reshape of a row view), on CPU and GPU.
-static void test_view_of_view_handoff(const Device dev) {
+// owner goes away (dies, or moves to another device) while the middle view is
+// still alive, each grandchild must be materialized with its own layout (soft
+// clone and slice of a row view, reshape of a row view), on CPU and GPU.
+static void test_view_of_view_handoff(const Device dev, const bool move_owner) {
     auto read = [](Tensor& t, const size_t r, const size_t c) {
         auto h = t.clone(true);
         h.to(Device::CPU);
         return h.at<float32_t>({r, c});
     };
-    std::optional<Tensor> soft;
-    std::optional<Tensor> sub;
-    std::optional<Tensor> flat;
-    {
-        auto base = Tensor({6, 4}, DType::Float32, Device::CPU);
-        for (size_t r = 0; r < 6; ++r) {
-            for (size_t c = 0; c < 4; ++c) {
-                base.set<float32_t>({r, c}, static_cast<float32_t>(r * 10 + c));
-            }
+    auto base = std::make_unique<Tensor>(std::vector<size_t>{6, 4}, DType::Float32, Device::CPU);
+    for (size_t r = 0; r < 6; ++r) {
+        for (size_t c = 0; c < 4; ++c) {
+            base->set<float32_t>({r, c}, static_cast<float32_t>(r * 10 + c));
         }
-        if (dev == Device::GPU) {
-            base.to(Device::GPU);
-        }
-        auto rows = base.slice({{2, 5}, {0, 4}});   // rows 2..4
-        soft.emplace(rows.clone(false));
-        sub.emplace(rows.slice({{1, 3}, {1, 3}}));  // rows 3..4, cols 1..2
-        flat.emplace(rows.reshape({4, 3}));
-        CHECK(read(*soft, 0, 0) == 20.0f);
-        CHECK(read(*sub, 0, 0) == 31.0f);
-        CHECK(read(*flat, 0, 0) == 20.0f);
-    } // base and rows die here
+    }
+    if (dev == Device::GPU) {
+        base->to(Device::GPU);
+    }
+    auto rows = base->slice({{2, 5}, {0, 4}});   // rows 2..4
+    auto soft = rows.clone(false);
+    auto sub = rows.slice({{1, 3}, {1, 3}});      // rows 3..4, cols 1..2
+    auto flat = rows.reshape({4, 3});
+    CHECK(read(soft, 0, 0) == 20.0f);
+    CHECK(read(sub, 0, 0) == 31.0f);
+    CHECK(read(flat, 0, 0) == 20.0f);
+    if (move_owner) {
+        base->to(dev == Device::GPU ? Device::CPU : Device::GPU);
+    } else {
+        base.reset(); // the owner dies first; rows and its children live on
+    }
     for (size_t r = 0; r < 3; ++r) {
         for (size_t c = 0; c < 4; ++c) {
-            CHECK(read(*soft, r, c) == static_cast<float32_t>((r + 2) * 10 + c));
+            CHECK(read(soft, r, c) == static_cast<float32_t>((r + 2) * 10 + c));
+            CHECK(read(rows, r, c) == static_cast<float32_t>((r + 2) * 10 + c));
         }
     }
     for (size_t r = 0; r < 2; ++r) {
         for (size_t c = 0; c < 2; ++c) {
-            CHECK(read(*sub, r, c) == static_cast<float32_t>((r + 3) * 10 + c + 1));
+            CHECK(read(sub, r, c) == static_cast<float32_t>((r + 3) * 10 + c + 1));
         }
     }
     for (size_t i = 0; i < 12; ++i) {
-        CHECK(read(*flat, i / 3, i % 3) == static_cast<float32_t>((i / 4 + 2) * 10 + i % 4));
+        CHECK(read(flat, i / 3, i % 3) == static_cast<float32_t>((i / 4 + 2) * 10 + i % 4));
     }
+}
+
+// Fills on a view write the view's elements only: a contiguous row slice
+// (offset) and a strided column slice, on CPU and GPU.
+static void test_fill_views(const Device dev) {
+    auto base = Tensor({6, 4}, DType::Float32, Device::CPU);
+    base.set_zero();
+    if (dev == Device::GPU) {
+        base.to(Device::GPU);
+    }
+    auto rows = base.slice({{2, 5}, {0, 4}});
+    rows.set_one();
+    auto cols = base.slice({{0, 6}, {1, 3}});
+    cols.random(5.0, 6.0, 42);
+    auto h = base.clone(true);
+    h.to(Device::CPU);
+    for (size_t r = 0; r < 6; ++r) {
+        for (size_t c = 0; c < 4; ++c) {
+            const auto v = h.at<float32_t>({r, c});
+            if (c == 1 || c == 2) {
+                CHECK(v >= 5.0f && v <= 6.0f);
+            } else {
+                CHECK(v == ((r >= 2 && r < 5) ? 1.0f : 0.0f));
+            }
+        }
+    }
+    cols.set_zero();
+    auto h2 = base.clone(true);
+    h2.to(Device::CPU);
+    CHECK(h2.at<float32_t>({0, 1}) == 0.0f && h2.at<float32_t>({3, 0}) == 1.0f && h2.at<float32_t>({3, 2}) == 0.0f);
 }
 
 int32_t main() {
@@ -1816,9 +1848,13 @@ int32_t main() {
     test_convert_dtype_async_cpu();
     test_clone();
     test_view_handoff_slice();
-    test_view_of_view_handoff(Device::CPU);
+    test_view_of_view_handoff(Device::CPU, false);
+    test_fill_views(Device::CPU);
     if (gpu_available()) {
-        test_view_of_view_handoff(Device::GPU);
+        test_view_of_view_handoff(Device::GPU, false);
+        test_view_of_view_handoff(Device::CPU, true);
+        test_view_of_view_handoff(Device::GPU, true);
+        test_fill_views(Device::GPU);
     }
     test_at_cpu();
     test_move_defers_pending_error();
