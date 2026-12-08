@@ -1,19 +1,44 @@
 [![YES: AI](https://raw.githubusercontent.com/GreenBean657/pro-ai-badge/master/badge.png)](https://github.com/GreenBean657/pro-ai-badge)
 
-# BeanTensor
+# BeanTensor-AppleSilicon
 
-> **Unofficial fork.** This is `BeanTensor-AppleSilicon`, a fork of [GreenBean657/BeanTensor](https://github.com/GreenBean657/BeanTensor) that adds Apple Silicon CPU support and a Metal GPU backend (branch `apple-metal-gpu`). It is not maintained by or affiliated with the upstream project. The changes were developed with the help of Claude (Anthropic).
->
-> CNN benchmark on an Apple Silicon Mac (MNIST, 2 epochs, seed 1234, train + eval):
->
-> | Setup | Test accuracy | Time |
-> |---|---|---|
-> | BeanTensor CPU | 97.77% | 19.7 s |
-> | BeanTensor Metal GPU | 97.68% | 5.52 s |
-> | PyTorch 2.15 CPU | 98.37% | 10.35 s |
-> | PyTorch 2.15 MPS GPU | 98.35% | 7.73 s |
+> **Unofficial fork.** This is a fork of [GreenBean657/BeanTensor](https://github.com/GreenBean657/BeanTensor) that adds Apple Silicon CPU support and a Metal GPU backend. It is not maintained by or affiliated with the upstream project. The changes were developed with the help of Claude (Anthropic).
 
-BeanTensor is a from-scratch C++23 tensor and machine-learning framework with CPU (scalar, AVX2, AVX-512), CUDA, and HIP/ROCm backends. It provides tensors, autograd, neural-network modules, and first-order optimizers built directly on the CUDA/ROCm runtimes and compiler intrinsics, with no external ML libraries.
+BeanTensor is a from-scratch C++23 tensor and machine-learning framework with CPU (scalar, AVX2, AVX-512, and arm64 on Apple Silicon), CUDA, HIP/ROCm, and Metal backends. It provides tensors, autograd, neural-network modules, and first-order optimizers built directly on the CUDA/ROCm/Metal runtimes and compiler intrinsics, with no external ML libraries.
+
+## Apple Silicon and Metal
+
+This fork builds and trains natively on Apple Silicon Macs, on the CPU and on the GPU through Metal.
+
+**Requirements:** macOS on an Apple-silicon Mac (M1 or later; the Metal backend needs the `MTLGPUFamilyApple7` GPU family and reports no GPU on other Macs), the Xcode command-line tools (Apple clang with C++23), and CMake 4.2 or newer. No offline Metal toolchain is needed: the kernels are embedded in the library and compiled at first use.
+
+**Quick start:**
+
+```bash
+./fetch_mnist.sh
+cmake -B build -S . -DBEANTENSOR_BACKEND=METAL -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+./build/BeanTensorV5CNN --no-dashboard   # trains the CNN on the CPU, then on the GPU
+```
+
+A bare configure (no `-DBEANTENSOR_BACKEND`) gives a CPU-only arm64 build.
+
+**Benchmarks** (Apple M5, macOS 27.2, full MNIST: 60,000 train / 10,000 test, train + eval time):
+
+| Model | Setup | Test accuracy | Time |
+|---|---|---|---|
+| CNN, 2 epochs, seed 1234 | BeanTensor CPU | 97.77% | 19.7 s |
+| | BeanTensor Metal GPU | 97.68% | 5.52 s |
+| | PyTorch 2.15 CPU | 98.37% | 10.35 s |
+| | PyTorch 2.15 MPS GPU | 98.35% | 7.73 s |
+| MLP 784-128-10, 3 epochs | BeanTensor CPU | 96.83% | 2.71 s |
+| | BeanTensor Metal GPU | 96.86% | 1.61 s |
+
+CPU timings vary by up to about 1.5x between runs on the same machine; GPU timings are steady. CPU and GPU accuracies differ slightly because the demo builds the GPU model after the CPU pass has advanced the random generator, so the two start from different weights; with matched weights they agree within 0.01-0.03 points.
+
+**What runs on the GPU:** elementwise and scalar ops, matmul, conv2d forward and backward, batch norm, max pool, ReLU, bias add, softmax cross-entropy, sum/mean, Adam/SGD, and index_select, for Float32, Float16, and BFloat16. Other dtypes (Apple GPUs have no float64) and ops without a Metal kernel yet run their CPU implementation directly on the shared GPU memory, with results bit-identical to the CPU backend. Set `BT_METAL_PROFILE=1` to print per-kernel GPU time at exit. From Python, `bt.gpu_backend == "metal"`.
+
+**Numerics:** elementwise ops, activations, and comparisons match the CPU bit for bit, including subnormals and NaN payloads. Transcendentals (exp, log, sigmoid, tanh, pow) can differ from the CPU math library by a few ulp, and sum/mean/matmul guarantee only that a NaN input gives a NaN. Details, and the one known thread-pool limitation, are in [`docs/architecture.md`](docs/architecture.md).
 
 ## Build
 
@@ -63,7 +88,7 @@ cmake -B build -S . -DBUILD_PYTHON_BINDINGS=ON -DPython3_EXECUTABLE=$PWD/.venv/b
 
 On Windows, activate the venv before running CMake instead of passing `-DPython3_EXECUTABLE`.
 
-For CPU-only Python use, `pip install beantensor` gets you a prebuilt wheel with none of the above.
+For CPU-only Python use, `pip install beantensor` gets you upstream's prebuilt wheel with none of the above. It is built from the upstream project, so it has no Metal backend; build this fork from source for Metal.
 
 **CUDA backend toolchain (Linux):** requires nvcc 12.9 or newer. The default architecture list is `70 75 86`; CUDA 13 dropped sm_70 (Volta), so on 13.x pass a list without it (e.g. `-DCMAKE_CUDA_ARCHITECTURES="75;86"`) — the configure stops with a clear error if 70 is requested on 13.x. On CUDA 12.9 with glibc ≥ 2.41 (Ubuntu 25.10+, Fedora 42+, current Arch) you must apply a one-time 6-line patch to a CUDA toolkit header; the build verification fails and prints the exact command if it is missing. See [CUDA_GLIBC_PATCH.md](CUDA_GLIBC_PATCH.md) for what the patch does and why it is safe.
 
