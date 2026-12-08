@@ -1849,22 +1849,37 @@ static bool all_in_range(const Tensor& t) {
 }
 
 static void test_sibling_alias_handoff(const Device dev, const bool move_owner) {
-    for (int iter = 0; iter < 3; ++iter) {
+    for (int iter = 0; iter < 4; ++iter) {
         auto owner = std::make_unique<Tensor>(std::vector<size_t>{2048, 1024}, DType::Float32, dev);
         owner->set_zero();
         owner->sync();
         auto a = owner->clone(false);
         auto b = owner->clone(false);
-        auto g = b.clone(false); // a view of a view, written through below
-        a.random(5.0, 6.0, 7 + iter);
+        auto g = b.clone(false); // a view of a view
+        // Odd iterations write through the sibling, even ones through the
+        // view of a view; every other alias must see the write.
+        if (iter % 2 == 0) {
+            g.random(5.0, 6.0, 7 + iter);
+        } else {
+            a.random(5.0, 6.0, 7 + iter);
+        }
         if (move_owner) {
             owner->to(dev == Device::CPU ? Device::GPU : Device::CPU);
             CHECK(all_in_range(*owner));
         } else {
             owner.reset();
+            CHECK(all_in_range(a));
             CHECK(all_in_range(b));
             CHECK(all_in_range(g));
         }
+        // A hard copy through one alias sees a write queued through another.
+        auto c = std::make_unique<Tensor>(std::vector<size_t>{2048, 1024}, DType::Float32, dev);
+        c->set_zero();
+        c->sync();
+        auto ca = c->clone(false);
+        auto cb = c->clone(false);
+        ca.random(5.0, 6.0, 100 + iter);
+        CHECK(all_in_range(cb.clone(true)));
     }
 }
 

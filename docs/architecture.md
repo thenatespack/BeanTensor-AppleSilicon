@@ -17,6 +17,8 @@ CPU kernels compile scalar, AVX2, and AVX-512 variants in the same binary and se
 
 On non-x86 targets (Apple Silicon, ARM64 Linux) only the scalar kernels are built: the AVX entry points are generated stubs whose availability probes return false and whose kernels throw `ErrorHandling::CPUIllegalInstruction` if called directly, exactly as on an x86 CPU lacking the feature. Regenerate the stubs with `scripts/gen_x86_kernel_stubs.py` after changing an AVX kernel header; the `x86_kernel_stubs_in_sync.sh` verification fails when they are stale. Universal (multi-arch) macOS builds are not supported; configure one architecture per build directory.
 
+Views share their owner's buffer, and each tensor's `sync()` waits only for work queued on that tensor. Operations and element reads (`at`, `read_element`) through one alias are therefore not ordered against writes still queued through another; call `sync()` on the writing alias first. Copies of the buffer do wait for the whole alias family (the owner, every view of it, views of views): `clone(true)`, `to()`, and the hand-off that gives each view its own copy when the owner dies or changes device.
+
 Dtype conversion between devices and precisions follows a single bit-exact rule set (`ConversionClampMethod`). When you call `convert_dtype` with a non-`PERMISSIVE` method, out-of-range or NaN values may raise at `sync()`.
 
 ## Execution model

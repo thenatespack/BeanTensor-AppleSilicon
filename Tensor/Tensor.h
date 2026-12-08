@@ -2241,6 +2241,8 @@ namespace BeanTensor::Tensors {
          * rest stay linked here). noexcept callers (destructor, move
          * assignment) must catch and fall back to
          * hand_off_children_fallback_noexcept.
+         * @throws Any error stored by a pending task on a tensor aliasing this
+         * buffer (rethrown by sync_aliases before anything is mutated).
          */
         void hand_off_children() {
             if (this->children.empty()) {

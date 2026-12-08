@@ -417,7 +417,13 @@ namespace BeanTensor::Tensors {
         }
 
         auto clone = Tensor(new_shape, this->dtype, this->device, this->requires_grad);
-        sync(); // the source must settle before its data is read/shared
+        // The source must settle before its data is read/shared; a hard copy
+        // reads the buffer every alias writes, so it settles them all.
+        if (hard_copy) {
+            sync_aliases();
+        } else {
+            sync();
+        }
 
         if (device != Device::CPU && device != Device::GPU) [[unlikely]] {
             throw ErrorHandling::UnReachableCode();
@@ -941,6 +947,37 @@ namespace BeanTensor::Tensors {
     }
 
     /**
+     * Views alias one buffer but each syncs only its own queued work, so a
+     * copy of the buffer (a transfer, or a hand-off clone) first settles the
+     * whole family: every ancestor through view_parents and every tensor
+     * reachable from those through children.
+     * @brief Wait for pending work on every tensor aliasing this buffer.
+     */
+    void Tensor::sync_aliases() const {
+        if (this->view_parents.empty() && this->children.empty()) {
+            sync();
+            return;
+        }
+        std::vector<const Tensor*> family{this};
+        std::unordered_set<const Tensor*> seen{this};
+        for (size_t i = 0; i < family.size(); ++i) {
+            for (const Tensor* const p : family[i]->view_parents) {
+                if (seen.insert(p).second) {
+                    family.push_back(p);
+                }
+            }
+            for (const Tensor* const c : family[i]->children) {
+                if (seen.insert(c).second) {
+                    family.push_back(c);
+                }
+            }
+        }
+        for (const Tensor* const t : family) {
+            t->sync();
+        }
+    }
+
+    /**
      * Parent-death/device-transfer hand-off: clone this view's elements into a
      * fresh owned buffer and detach from the dying parent. This function is
      * reached from BOTH throwing contexts (atomic_transfer_to) and noexcept
@@ -962,33 +999,6 @@ namespace BeanTensor::Tensors {
      * @throws ErrorHandling::GPUError GPU clone copy failed.
      * @throws ErrorHandling::GPUTaskOnCPUBuild GPU tensor on a CPU-only build.
      */
-    /**
-     * Views alias one buffer but each syncs only its own queued work, so a
-     * copy of the buffer (a transfer, or a hand-off clone) first settles the
-     * whole family: every ancestor through view_parents and every tensor
-     * reachable from those through children.
-     * @brief Wait for pending work on every tensor aliasing this buffer.
-     */
-    void Tensor::sync_aliases() const {
-        std::vector<const Tensor*> family{this};
-        std::unordered_set<const Tensor*> seen{this};
-        for (size_t i = 0; i < family.size(); ++i) {
-            for (const Tensor* const p : family[i]->view_parents) {
-                if (seen.insert(p).second) {
-                    family.push_back(p);
-                }
-            }
-            for (const Tensor* const c : family[i]->children) {
-                if (seen.insert(c).second) {
-                    family.push_back(c);
-                }
-            }
-        }
-        for (const Tensor* const t : family) {
-            t->sync();
-        }
-    }
-
     void Tensor::notify_child(Tensor* parent) {
         // Settle this view's own pending writes before anything copies the
         // buffer, its child views included (they only sync themselves).
