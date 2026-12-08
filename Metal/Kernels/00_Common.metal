@@ -21,6 +21,31 @@ inline float bt_widen(float v) { return v; }
 inline float bt_widen(bt_f16 v) { return float(as_type<half>(v.bits)); }
 inline float bt_widen(bt_bf16 v) { return as_type<float>(uint(v.bits) << 16); }
 
+// Apple GPUs flush float32 subnormals in float compares (in every math mode),
+// so ordering and sign tests that must match the CPU on subnormals go through
+// the bits.
+inline bool bt_is_nan_bits(float v) {
+    return (as_type<uint>(v) & 0x7FFFFFFFu) > 0x7F800000u;
+}
+// v < 0 (IEEE): a negative sign on a nonzero, non-NaN value.
+inline bool bt_is_negative_bits(float v) {
+    const uint u = as_type<uint>(v);
+    return (u & 0x80000000u) != 0 && (u << 1) != 0 && !bt_is_nan_bits(v);
+}
+// v > 0 (IEEE).
+inline bool bt_is_positive_bits(float v) {
+    const uint u = as_type<uint>(v);
+    return (u & 0x80000000u) == 0 && u != 0 && !bt_is_nan_bits(v);
+}
+// Monotonic key: a > b (IEEE, -0 == +0) iff key(a) > key(b), for non-NaN a, b.
+inline uint bt_order_key(float v) {
+    uint u = as_type<uint>(v);
+    if ((u << 1) == 0) {
+        u = 0; // -0 == +0
+    }
+    return (u & 0x80000000u) != 0 ? ~u : (u | 0x80000000u);
+}
+
 inline bt_bf16 bt_narrow_bf16(float f) {
     const uint to_bits = as_type<uint>(f);
     const uint exponent_mask = 0x7F800000u;

@@ -50,11 +50,12 @@ BT_INSTANTIATE_FLOAT(bt_partial_sum, partial_sum)
 
 // PyTorch-compatible argmax rule, as on the CPU: NaN beats every number, the
 // first NaN wins, and among numbers the strictly larger wins (first max on ties).
+// Numbers compare by order key, so subnormals rank correctly.
 inline bool bt_argmax_better(float cand, float best) {
-    if (isnan(cand)) {
-        return !isnan(best);
+    if (bt_is_nan_bits(cand)) {
+        return !bt_is_nan_bits(best);
     }
-    return !isnan(best) && cand > best;
+    return !bt_is_nan_bits(best) && bt_order_key(cand) > bt_order_key(best);
 }
 
 // out[o] = argmax over axis; element (o, i) lives at
@@ -85,7 +86,10 @@ kernel void bt_equal(device uchar* out [[buffer(0)]],
                      const device S* a [[buffer(1)]],
                      const device S* b [[buffer(2)]],
                      uint i [[thread_position_in_grid]]) {
-    out[i] = bt_widen(a[i]) == bt_widen(b[i]) ? 1 : 0;
+    // Order keys equal iff the values are equal (-0 == +0), subnormals included.
+    const float x = bt_widen(a[i]);
+    const float y = bt_widen(b[i]);
+    out[i] = !bt_is_nan_bits(x) && !bt_is_nan_bits(y) && bt_order_key(x) == bt_order_key(y) ? 1 : 0;
 }
 BT_INSTANTIATE_FLOAT(bt_equal, equal)
 

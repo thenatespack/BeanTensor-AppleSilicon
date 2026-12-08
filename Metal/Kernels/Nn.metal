@@ -6,8 +6,10 @@ kernel void bt_relu(device S* out [[buffer(0)]],
                     const device S* in [[buffer(1)]],
                     uint i [[thread_position_in_grid]]) {
     const float x = bt_widen(in[i]);
-    // NaN propagates: NaN < 0 is false.
-    out[i] = x < 0.0f ? bt_narrow<S>(0.0f) : in[i];
+    // NaN propagates: NaN < 0 is false. Bit test: x < 0 flushes subnormals.
+    // Widen -> narrow like the CPU (identity for f32/f16; BFloat16 narrowing
+    // follows the CPU's, subnormals included).
+    out[i] = bt_narrow<S>(bt_is_negative_bits(x) ? 0.0f : x);
 }
 BT_INSTANTIATE_FLOAT(bt_relu, relu)
 
@@ -16,7 +18,7 @@ kernel void bt_relu_g(device S* dx [[buffer(0)]],
                       const device S* x [[buffer(1)]],
                       const device S* dy [[buffer(2)]],
                       uint i [[thread_position_in_grid]]) {
-    dx[i] = bt_widen(x[i]) > 0.0f ? dy[i] : bt_narrow<S>(0.0f);
+    dx[i] = bt_is_positive_bits(bt_widen(x[i])) ? dy[i] : bt_narrow<S>(0.0f);
 }
 BT_INSTANTIATE_FLOAT(bt_relu_g, relu_g)
 

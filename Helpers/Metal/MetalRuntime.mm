@@ -72,8 +72,9 @@ namespace BeanTensor::Metal {
             // Orders command buffers on the GPU like a single stream: buffer
             // seq waits for the event to reach seq - 1 and signals seq when
             // done. Hazard tracking alone does not keep consecutive command
-            // buffers from overlapping.
-            id<MTLEvent> stream_event = nil;
+            // buffers from overlapping. A shared event, so a failed buffer's
+            // signal can be raised from the CPU (see encode()).
+            id<MTLSharedEvent> stream_event = nil;
 
             // Committed command buffers not yet completed, by sequence number.
             std::mutex inflight_mutex;
@@ -87,9 +88,14 @@ namespace BeanTensor::Metal {
             Runtime() {
                 @autoreleasepool {
                     device = MTLCreateSystemDefaultDevice();
+                    // The reduction kernels assume Apple GPUs' 32-wide
+                    // SIMD groups; Intel/AMD Mac GPUs read as no device.
+                    if (device != nil && ![device supportsFamily:MTLGPUFamilyApple7]) {
+                        device = nil;
+                    }
                     if (device != nil) {
                         queue = [device newCommandQueue];
-                        stream_event = [device newEvent];
+                        stream_event = [device newSharedEvent];
                     }
                 }
             }
@@ -549,9 +555,17 @@ namespace BeanTensor::Metal {
                             rtp->inflight.erase(seq);
                         }
                         if ([cb status] == MTLCommandBufferStatusError) {
-                            const std::lock_guard elock(rtp->error_mutex);
-                            if (rtp->async_error.empty()) {
-                                rtp->async_error = "Metal command buffer failed: " + to_string([cb error]);
+                            {
+                                const std::lock_guard elock(rtp->error_mutex);
+                                if (rtp->async_error.empty()) {
+                                    rtp->async_error = "Metal command buffer failed: " + to_string([cb error]);
+                                }
+                            }
+                            // A failed buffer may never reach its signal; raise
+                            // it here so the buffers waiting on it still run
+                            // (and complete) instead of stalling the stream.
+                            if ([rtp->stream_event signaledValue] < seq) {
+                                rtp->stream_event.signaledValue = seq;
                             }
                         }
                     }];

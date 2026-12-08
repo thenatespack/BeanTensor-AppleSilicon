@@ -212,6 +212,18 @@ inline float bt_ew_unary_apply(float v) {
     if (Op == 0) {
         return precise::exp(v);
     } else if (Op == 1) {
+        if (bt_is_nan_bits(v)) {
+            return bt_quiet_nan(v); // the CPU log keeps the input's payload
+        }
+        // A subnormal input would be flushed to 0 (log -> -inf): rebuild it
+        // as m * 2^-149 from the bits (int -> float is exact for m < 2^23).
+        const uint u = as_type<uint>(v);
+        if ((u & 0x7F800000u) == 0 && (u & 0x007FFFFFu) != 0) {
+            if ((u & 0x80000000u) != 0) {
+                return precise::log(-1.0f); // the NaN log gives any negative input
+            }
+            return precise::log(float(u & 0x007FFFFFu)) - 149.0f * M_LN2_F;
+        }
         return precise::log(v);
     } else if (Op == 2) {
         return 1.0f / (1.0f + precise::exp(-v));

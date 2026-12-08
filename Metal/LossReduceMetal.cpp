@@ -54,7 +54,8 @@ namespace BeanTensor::Tensors::detail {
     void softmax_ce_gpu(const Tensor& t, const Tensor& targets, const Tensor& out) {
         metal::require_gpu({&t, &targets, &out});
         const auto dtype = MetalAccess::dtype(t);
-        if (!metal::uniform_float({&t, &out})) {
+        // Packed Int4x2 targets have no staging path: the CPU code reads them.
+        if (!metal::uniform_float({&t, &out}) || MetalAccess::dtype(targets) == DataTypes::DType::Int4x2) {
             BT_METAL_ON_HOST(softmax_ce_cpu, t, targets, out);
             return;
         }
@@ -78,7 +79,7 @@ namespace BeanTensor::Tensors::detail {
     void softmax_ce_g_gpu(const Tensor& dloss_grad, const Tensor& logits, const Tensor& targets, const Tensor& dlogits) {
         metal::require_gpu({&dloss_grad, &logits, &targets, &dlogits});
         const auto dtype = MetalAccess::dtype(logits);
-        if (!metal::uniform_float({&dloss_grad, &logits, &dlogits})) {
+        if (!metal::uniform_float({&dloss_grad, &logits, &dlogits}) || MetalAccess::dtype(targets) == DataTypes::DType::Int4x2) {
             BT_METAL_ON_HOST(softmax_ce_g_cpu, dloss_grad, logits, targets, dlogits);
             return;
         }
