@@ -355,6 +355,13 @@ namespace BeanTensor::Tensors {
             const auto* t = ready.back();
             ready.pop_back();
             auto* const n = t->node;
+            // Every consumer has delivered, but a consumer's backward may
+            // still be running on the pool (conv2d's node queues its body as
+            // a task whose future lands on its inputs, t included, not on
+            // t->grad) and accumulate into t->grad when it finishes. Drain t,
+            // then t->grad, so the node reads the complete gradient.
+            t->sync();
+            t->grad->sync();
             n->_backward_fn(n, t->grad, n->_inputs, n->_n_inputs, grad_dtype);
             ++fired;
             for_each_graph_input(n, [&ready](Tensor* in) {
