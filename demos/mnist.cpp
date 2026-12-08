@@ -166,7 +166,7 @@ int main() {
     }
 
     // GPU pass when the build includes a GPU backend.
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     if (!run_training(train, test, Device::GPU)) {
         return 1;
     }

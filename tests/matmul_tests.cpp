@@ -21,6 +21,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -47,6 +49,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -724,7 +728,7 @@ static void test_matmul_argument_validation() {
     CHECK(threw);
 }
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
 static void test_matmul_gpu_f32() {
     Tensor a_cpu({64, 48}, DType::Float32);
     Tensor b_cpu({48, 32}, DType::Float32);
@@ -968,7 +972,7 @@ int main() {
     test_matmul_cpu_int_batched();
     test_matmul_cpu_int4x2();
     test_matmul_argument_validation();
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_matmul_gpu_f32();
         test_matmul_gpu_f16_bf16();

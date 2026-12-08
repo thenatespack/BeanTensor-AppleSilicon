@@ -14,6 +14,9 @@
 #include "Module/Linear.h"
 #include "Random/Generator.h"
 #include "Tensor/Tensor.h"
+#if defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
+#endif
 
 using BeanTensor::Modules::Linear;
 
@@ -245,11 +248,13 @@ static void test_chunk_grid_property() {
 // GPU parity (no CPU↔GPU equality asserted — backend-internal parity only)
 // =====================================================================
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 static bool gpu_available() {
 #if defined(USE_HIP)
     int32_t count = 0;
     return hipGetDeviceCount(&count) == hipSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
@@ -299,7 +304,7 @@ int main() {
     test_linear_omitted_seed_deterministic();
     test_concurrent_draws();
     test_chunk_grid_property();
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     test_gpu_parity();
 #endif
 

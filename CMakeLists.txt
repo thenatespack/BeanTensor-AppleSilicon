@@ -732,10 +732,14 @@ elseif(USE_METAL)
             COMMENT "Embedding Metal shader sources"
             VERBATIM
     )
+    # Metal/*.cpp: the per-op host entry points plus the generated
+    # MetalKernelStubs.cpp for the ops not ported yet.
+    file(GLOB BT_METAL_HOST_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Metal/*.cpp")
+    list(SORT BT_METAL_HOST_SOURCES)
     list(APPEND CORE_SOURCES
             Helpers/Metal/MetalRuntime.mm
             Tensor/Ops/TensorOpsMetal.cpp
-            Metal/MetalKernelStubs.cpp
+            ${BT_METAL_HOST_SOURCES}
             "${BT_METAL_EMBED}"
     )
 elseif(USE_STRIX_HALO)
@@ -2005,7 +2009,7 @@ if(BUILD_TESTING)
             set_tests_properties(mnist_parity PROPERTIES
                     LABELS mnist
                     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-            if (USE_CUDA OR USE_HIP)
+            if (USE_CUDA OR USE_HIP OR USE_METAL)
                 set_tests_properties(mnist_parity PROPERTIES
                         ENVIRONMENT "BT_GPU_BACKEND=1")
             endif ()
@@ -2028,7 +2032,7 @@ if(BUILD_TESTING)
             set_tests_properties(cnn_parity PROPERTIES
                     LABELS mnist
                     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-            if (USE_CUDA OR USE_HIP)
+            if (USE_CUDA OR USE_HIP OR USE_METAL)
                 set_tests_properties(cnn_parity PROPERTIES
                         ENVIRONMENT "BT_GPU_BACKEND=1")
             endif ()

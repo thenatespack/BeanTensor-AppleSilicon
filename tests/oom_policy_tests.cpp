@@ -22,6 +22,9 @@
 #include "Module/Linear.h"
 #include "Serialization/Serialization.h"
 #include "Tensor/Tensor.h"
+#if defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
+#endif
 
 namespace eh = BeanTensor::ErrorHandling;
 using BeanTensor::DataTypes::DType;
@@ -67,6 +70,8 @@ static bool runtime_gpu_present() {
         return false;
     }
     return count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -428,7 +433,7 @@ static void test_checkpoint_mode_full_checkpoint_resumes_bit_reproducibly() {
     CHECK(params_bit_equal(model, *loaded));
 }
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 static void test_h2d_alloc_failure_fallback_to_cpu() {
     reset_policy();
     auto config = OOMPolicyConfig{};
@@ -536,7 +541,7 @@ int main() {
     test_log_appends_multiple_failures();
     test_log_concurrent_storm();
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     if (runtime_gpu_present()) {
         test_h2d_alloc_failure_fallback_to_cpu();
         test_h2d_copy_failure_fallback_to_cpu();

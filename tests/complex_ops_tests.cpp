@@ -23,6 +23,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -49,6 +51,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -669,7 +673,7 @@ static void test_ops_argument_validation() {
 
 // --------------------------- GPU ---------------------------
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
 static void test_bias_add_gpu_f32() {
     constexpr size_t rows = 33;
     constexpr size_t cols = 259;
@@ -936,7 +940,7 @@ int main() {
     test_softmax_ce_nan();
     test_softmax_ce_target_oob();
     test_ops_argument_validation();
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_bias_add_gpu_f32();
         test_bias_add_gpu_ints();

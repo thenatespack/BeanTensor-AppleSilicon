@@ -38,6 +38,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Modules::Linear;
@@ -64,6 +66,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -964,7 +968,7 @@ static void test_conv2d_xavier_init() {
     std::cout << "conv2d xavier init ok\n";
 }
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
 static void test_linear_he_gpu_parity() {
     if (!gpu_available()) {
         std::cout << "GPU not available — skipping He GPU parity test\n";
@@ -1044,7 +1048,7 @@ int main() {
     test_linear_he_bias_zero();
     test_linear_xavier_init();
     test_conv2d_xavier_init();
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_linear_he_gpu_parity();
         test_linear_forward(Device::GPU);

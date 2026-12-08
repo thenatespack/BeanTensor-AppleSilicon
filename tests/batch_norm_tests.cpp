@@ -59,6 +59,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -1427,12 +1429,14 @@ static void module_print_includes_batchnorm() {
 // READBACK values accumulated in fp64 host loops — numeric-vs-analytic on
 // the same device, never GPU grads against CPU-golden tensors.
 // =====================================================================
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 
 static bool gpu_available() {
 #if defined(USE_HIP)
     int32_t count = 0;
     return hipGetDeviceCount(&count) == hipSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
@@ -2029,7 +2033,7 @@ int main() {
     module_move_assignment_preserves_eval_mode();
     module_constructor_validation();
     module_print_includes_batchnorm();
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     if (gpu_available()) {
         std::cout << "GPU backend detected: running Device::GPU batch_norm tests\n";
         gpu_train_forward_rank2_matches_reference();

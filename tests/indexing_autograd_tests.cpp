@@ -19,6 +19,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -43,6 +45,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -531,7 +535,7 @@ int main() {
     test_lifetime();
     std::cout << "lifetime ok\n";
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_index_select(Device::GPU);
         std::cout << "index_select gpu ok\n";

@@ -19,7 +19,7 @@ cmake -B build -S . -DBEANTENSOR_BACKEND=CUDA -DCMAKE_BUILD_TYPE=Release
 # HIP/ROCm
 cmake -B build -S . -DBEANTENSOR_BACKEND=HIP -DCMAKE_BUILD_TYPE=Release
 
-# Metal (macOS; in progress: tensors move to the GPU, most ops are not ported yet)
+# Metal (macOS, Apple Silicon)
 cmake -B build -S . -DBEANTENSOR_BACKEND=METAL -DCMAKE_BUILD_TYPE=Release
 ```
 

@@ -29,6 +29,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -53,6 +55,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -471,7 +475,7 @@ int main() {
     test_integer_grad_rejected();
     test_real_training_step(Device::CPU);
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_unscale_finite_gpu();
         test_nonfinite_gpu();

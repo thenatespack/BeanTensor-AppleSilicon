@@ -11,10 +11,12 @@
  * Kernels name buffers by that pointer; the runtime maps it (or any interior
  * pointer, for views) back to its MTLBuffer and byte offset.
  *
- * Ordering: ComputeCall::run() commits its command buffer and waits for it, so
- * once it returns the results are visible to the CPU. GPU ops run inside
- * thread-pool tasks exactly as on CUDA/HIP; the tensor's futures carry the
- * ordering, and copy() needs no extra fence.
+ * Ordering: ComputeCall::run() appends the dispatch to one batched command
+ * stream (a serial compute encoder, committed every few dozen dispatches) and
+ * returns without waiting, like a CUDA launch on the default stream. GPU ops
+ * run inside thread-pool tasks exactly as on CUDA/HIP, so the tensors' futures
+ * order the launches. Any CPU access to GPU memory must call synchronize()
+ * first; copy() does so itself.
  * @endinternal
  * @version 0.1.0
  * @date 2026-12-07
@@ -63,15 +65,32 @@ namespace BeanTensor::Metal {
 
     /**
      * Any direction (host<->device, device<->device): all GPU memory is CPU
-     * visible, so this is a memcpy that first validates device pointers.
+     * visible, so this is synchronize() followed by a memcpy.
      * @brief Copy bytes between two buffers.
      */
     void copy(void* dst, const void* src, size_t bytes);
 
     /**
-     * @brief Block until every command buffer submitted so far has completed.
+     * Commits the open batch first. Rethrows the first asynchronous kernel
+     * failure since the last call as ErrorHandling::GPULaunchFailure.
+     * @brief Block until every dispatch enqueued so far has completed.
      */
     void synchronize();
+
+    /**
+     * Waits only for the command buffer that last used the allocation
+     * containing ptr (if it is still in flight); host pointers return at once.
+     * Use before the CPU reads or writes a GPU buffer directly.
+     * @brief Block until no enqueued dispatch still uses ptr's buffer.
+     */
+    void synchronize(const void* ptr);
+
+    /**
+     * False for host memory and for a buffer no queued or running command
+     * buffer uses, so the host may read and write it without waiting.
+     * @brief Whether GPU work still pending may touch the allocation holding ptr.
+     */
+    [[nodiscard]] bool busy(const void* ptr);
 
     /**
      * @brief Device memory budget: total = recommendedMaxWorkingSetSize, used = currentAllocatedSize.
@@ -90,8 +109,9 @@ namespace BeanTensor::Metal {
     /**
      * One kernel launch. Arguments bind to consecutive [[buffer(i)]] slots in
      * call order. run() dispatches a 1-D grid of `threads` threads (non-uniform
-     * threadgroups, so no bounds rounding is needed in the kernel), commits, and
-     * waits; a kernel fault surfaces as ErrorHandling::GPULaunchFailure.
+     * threadgroups, so no bounds rounding is needed in the kernel) into the
+     * batched command stream without waiting; a kernel fault surfaces as
+     * ErrorHandling::GPULaunchFailure from the next synchronize().
      *
      * Example:
      * @code
@@ -127,11 +147,20 @@ namespace BeanTensor::Metal {
         }
 
         /**
-         * @brief Dispatch `threads` threads, commit, and wait. threads == 0 is a no-op.
+         * @brief Enqueue a dispatch of `threads` threads. threads == 0 is a no-op.
          * @param threads Grid size.
          * @param group Threads per threadgroup; 0 picks the pipeline's maximum, capped at 256.
          */
         void run(size_t threads, size_t group = 0);
+
+        /**
+         * For kernels that index by threadgroup (row reductions, tiled GEMM).
+         * A zero group count is a no-op.
+         * @brief Enqueue a dispatch of a grid of whole threadgroups.
+         * @param groups Threadgroup counts (x, y, z).
+         * @param threads Threads per threadgroup (x, y, z).
+         */
+        void run_groups(const size_t (&groups)[3], const size_t (&threads)[3]);
 
     private:
         struct Impl;

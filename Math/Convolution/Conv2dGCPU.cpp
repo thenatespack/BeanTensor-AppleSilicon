@@ -61,7 +61,7 @@ namespace BeanTensor::Tensors::detail {
                 Tensor* local_inputs[3] = {&x, &weight, bias};
                 conv2d_g_node_gpu(node, output_grad, local_inputs, bias != nullptr ? 3u : 2u, grad_dtype);
                 return;
-#elif defined(USE_HIP)
+#elif defined(USE_HIP) || defined(USE_METAL)
                 Tensor* local_inputs[3] = {&x, &weight, bias};
                 conv2d_g_node_gpu(node, output_grad, local_inputs, bias != nullptr ? 3u : 2u, grad_dtype);
                 return;
@@ -151,7 +151,7 @@ namespace BeanTensor::Tensors::detail {
                 if (x.device == Device::CPU) {
                     matmul_cpu(dyT, weight2dT, dcol);
                 } else if (x.device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
                     matmul_gpu(dyT, weight2dT, dcol);
 #else
                     throw ErrorHandling::GPUTaskOnCPUBuild();
@@ -166,7 +166,7 @@ namespace BeanTensor::Tensors::detail {
                 if (x.device == Device::CPU) {
                     col2im_cpu(dcol, dx, stride, padding, s.R, s.S);
                 } else if (x.device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
                     col2im_gpu(dcol, dx, stride, padding, s.R, s.S);
 #else
                     throw ErrorHandling::GPUTaskOnCPUBuild();

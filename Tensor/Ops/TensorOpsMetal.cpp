@@ -248,6 +248,9 @@ namespace BeanTensor::Tensors::detail {
                 t.convert_buffer = Metal::allocate(target_bytes);
                 t.convert_buffer_size = target_bytes;
             }
+            // The CPU conversion reads and writes the buffers directly.
+            Metal::synchronize(t.data);
+            Metal::synchronize(t.convert_buffer);
             std::atomic<bool> flag{false};
             std::vector<std::shared_future<void>> futures;
             using DType = DataTypes::DType;

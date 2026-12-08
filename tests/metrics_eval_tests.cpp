@@ -29,6 +29,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Data::DataLoader;
@@ -61,6 +63,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -446,7 +450,7 @@ static void test_evaluate_restores_requires_grad_on_throw() {
     CHECK(snapshots_equal(ref_grads, test_grads));
 }
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 static void test_accuracy_gpu() {
     if (!gpu_available()) {
         std::cerr << "SKIP: no GPU device available\n";
@@ -616,7 +620,7 @@ int main() {
     test_evaluate_bit_identity();
     test_evaluate_no_graph_state();
     test_evaluate_restores_requires_grad_on_throw();
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     test_accuracy_gpu();
     test_accuracy_cross_device_gpu();
     test_evaluate_bit_identity_gpu();

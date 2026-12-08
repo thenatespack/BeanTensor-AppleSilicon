@@ -5,11 +5,16 @@ Every GPU entry point has a CPU-only-build stub, an inline function inside a
 `#if !defined(USE_HIP) && !defined(USE_CUDA) && !defined(USE_METAL)` block that
 throws GPUTaskOnCPUBuild. A Metal build skips those blocks, so each entry point
 needs a real definition. This script emits one for every entry point that no
-Metal implementation file defines yet; it throws ErrorHandling::NotImplemented
-naming the function, so an unported op fails loudly instead of failing to link.
+Metal implementation file defines yet:
+
+- When a CPU twin exists (same name with _cpu for _gpu, same namespace and
+  parameter count), the definition is a host fallback: BT_METAL_ON_HOST runs
+  the CPU function over CPU aliases of the shared Metal buffers, so the op
+  works (bit identical to the CPU backend) before it has a Metal kernel.
+- Otherwise it throws ErrorHandling::NotImplemented naming the function.
 
 Porting an op = define its *_gpu function(s) in a Metal implementation file
-(*Metal.cpp, *.mm, or Metal/**/*.cpp) and rerun this script: the stub drops out.
+(*Metal.cpp, *.mm, or Metal/**/*.cpp) and rerun this script: the fallback drops out.
 All overloads of a name are skipped together, so port overload sets as a unit.
 
 Usage:
@@ -191,6 +196,33 @@ def declaring_header(path: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+TENSOR_H = ROOT / "Tensor" / "Tensor.h"
+TYPE_WORDS = {"const", "volatile", "unsigned", "signed", "long", "short", "int", "char"}
+
+
+def param_type(param: str) -> str:
+    """The parameter's type with any declared name removed."""
+    tokens = param.split()
+    if len(tokens) >= 2 and re.fullmatch(r"[A-Za-z_]\w*", tokens[-1]) and tokens[-1] not in TYPE_WORDS \
+            and tokens[-2] not in {"const", "unsigned", "signed"}:
+        return " ".join(tokens[:-1])
+    return param.strip()
+
+
+def definition(ns: str, name: str, params: str, decls) -> str:
+    plist = [param_type(x) for x in split_params(params)] if params.strip() else []
+    twin = name[:-len("_gpu")] + "_cpu" if name.endswith("_gpu") else None
+    has_twin = twin is not None and any(
+        d_name == twin and d_ns == ns and len(split_params(d_params)) == len(plist)
+        for d_ns, _, d_name, d_params in decls
+    )
+    if has_twin and plist:
+        named = ", ".join(f"{t} a{i}" for i, t in enumerate(plist))
+        args = ", ".join(f"a{i}" for i in range(len(plist)))
+        return f"    void {name}({named}) {{ BT_METAL_ON_HOST({twin}, {args}); }}"
+    return f'    void {name}({", ".join(plist)}) {{ throw BeanTensor::ErrorHandling::NotImplemented("{name} on the Metal backend"); }}'
+
+
 def generate() -> str:
     implemented = metal_defined_names()
     includes: list[str] = []
@@ -208,15 +240,14 @@ def generate() -> str:
         # constness and would define an overload nobody calls.
         decl_text = (header.read_text() if header is not None else "") + "\n" + text
         by_ns: dict[str, list[str]] = {}
+        all_decls = list(declarations(decl_text)) + list(declarations(TENSOR_H.read_text()))
         for ns, ret, name, params in declarations(decl_text):
             if name not in wanted or (ns, name, params) in seen:
                 continue
             if ret != "void":
                 raise SystemExit(f"{rel}: {name} returns {ret}; only void GPU entry points are stubbed")
             seen.add((ns, name, params))
-            by_ns.setdefault(ns, []).append(
-                f'    void {name}({params}) {{ throw BeanTensor::ErrorHandling::NotImplemented("{name} on the Metal backend"); }}'
-            )
+            by_ns.setdefault(ns, []).append(definition(ns, name, params, all_decls))
         missing = wanted - {n for _, _, n, _ in declarations(decl_text)}
         if missing:
             raise SystemExit(f"{rel}: no declaration found for {sorted(missing)}")
@@ -235,8 +266,9 @@ def generate() -> str:
         " * @file MetalKernelStubs.cpp",
         " * @brief Metal-build definitions for every GPU entry point not yet ported to Metal.",
         " * @internal",
-        " * Each throws ErrorHandling::NotImplemented naming the function. Porting an",
-        " * op removes its stub on the next regeneration.",
+        " * Each runs the op's CPU twin over CPU aliases of the shared Metal buffers",
+        " * (BT_METAL_ON_HOST), or throws ErrorHandling::NotImplemented when there is",
+        " * none. Porting an op removes its definition on the next regeneration.",
         " * @endinternal",
         " */",
         "#if defined(USE_METAL)",
@@ -244,12 +276,13 @@ def generate() -> str:
         "#include <cstdint>",
         "",
         '#include "Helpers/Errors.h"',
+        '#include "Metal/MetalOps.h"',
         '#include "Tensor/Tensor.h"',
     ]
     lines += [f'#include "{inc}"' for inc in sorted(includes)]
     lines += [
         "",
-        "// Declarations name their parameters; the stubs never read them.",
+        "// The NotImplemented definitions never read their parameters.",
         "#if defined(__GNUC__)",
         '#pragma GCC diagnostic ignored "-Wunused-parameter"',
         "#endif",

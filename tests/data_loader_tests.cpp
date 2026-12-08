@@ -33,6 +33,8 @@ static int32_t failures = 0;
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 static bool gpu_available() {
@@ -42,6 +44,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -281,7 +285,7 @@ static void test_range_for() {
 // GPU parity
 // =====================================================================
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
 static void test_gpu_parity() {
     if (!gpu_available()) {
         std::cout << "SKIP: no GPU device available\n";
@@ -314,7 +318,7 @@ int main() {
     test_drop_last_zero_batches();
     test_ctor_errors();
     test_range_for();
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     test_gpu_parity();
 #endif
 

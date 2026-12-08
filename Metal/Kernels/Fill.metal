@@ -28,3 +28,13 @@ kernel void bt_fill_u64(device ulong* dst [[buffer(0)]],
                         uint i [[thread_position_in_grid]]) {
     dst[i] = bits;
 }
+
+// Device-to-device copy (Metal::copy between two GPU allocations).
+template<typename E>
+kernel void bt_copy(device E* dst [[buffer(0)]],
+                    const device E* src [[buffer(1)]],
+                    uint i [[thread_position_in_grid]]) {
+    dst[i] = src[i];
+}
+template [[host_name("bt_copy_w1")]] kernel decltype(bt_copy<uchar>) bt_copy<uchar>;
+template [[host_name("bt_copy_w4")]] kernel decltype(bt_copy<uint>) bt_copy<uint>;

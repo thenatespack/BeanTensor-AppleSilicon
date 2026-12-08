@@ -1619,7 +1619,7 @@ static void test_indexing_cpu() {
 
 // index_select/gather/cat on GPU must match the CPU results bit-for-bit.
 static void test_indexing_gpu() {
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (!gpu_available()) {
         std::cout << "indexing GPU tests skipped (no device)\n";
         return;
@@ -1713,8 +1713,6 @@ static void test_indexing_gpu() {
     threw = false;
     try { [[maybe_unused]] auto bad = cpu_src.gather(1, gpu_g); } catch (const BeanTensor::ErrorHandling::MismatchedDevices&) { threw = true; }
     CHECK(threw);
-#elif defined(USE_METAL)
-    std::cout << "indexing GPU tests skipped (index_select/gather not ported to Metal yet)\n";
 #else
     std::cout << "indexing GPU tests skipped (CPU-only build)\n";
 #endif

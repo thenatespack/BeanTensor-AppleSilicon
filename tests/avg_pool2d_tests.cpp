@@ -23,6 +23,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Tensor;
@@ -53,6 +55,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -634,6 +638,12 @@ static void test_half_forward_gpu_error() {
     x_g.to(Device::GPU);
 
     auto y = x_g.avg_pool2d(2, 2);
+#if defined(USE_METAL)
+    // Metal runs half-precision pooling through the CPU implementation over
+    // the shared buffer, so it succeeds: the mean of four ones is one.
+    y.to(Device::CPU);
+    CHECK(BeanTensor::Intrinsics::detail::unaccel_fp16_to_fp32_untracked(y.at<float16_t>({0, 0, 0, 0})) == 1.0f);
+#else
     auto threw = false;
     try {
         y.sync();
@@ -641,6 +651,7 @@ static void test_half_forward_gpu_error() {
         threw = true;
     }
     CHECK(threw);
+#endif
 }
 
 static void test_half_backward_gpu_error() {
@@ -653,6 +664,12 @@ static void test_half_backward_gpu_error() {
     x_g.to(Device::GPU);
 
     auto y = x_g.avg_pool2d(2, 2);
+#if defined(USE_METAL)
+    // Metal's host fallback implements the Float16 backward like the CPU:
+    // each of the four inputs receives a quarter of the unit gradient.
+    y.backward(DType::Float16);
+    CHECK(x_g.has_grad());
+#else
     auto threw = false;
     try {
         // A half-precision gradient dtype forces the GPU backward path to see
@@ -662,6 +679,7 @@ static void test_half_backward_gpu_error() {
         threw = true;
     }
     CHECK(threw);
+#endif
 }
 
 int main() {

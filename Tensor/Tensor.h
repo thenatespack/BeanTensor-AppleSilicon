@@ -66,6 +66,7 @@ namespace BeanTensor::Optimization::detail {
 }
 namespace BeanTensor::Tensors::detail {
     struct BcastReducePlan;
+    struct MetalAccess; // Metal/MetalOps.h: storage accessors for the Metal backend's entry points.
     void conv2d_g_node_gpu(Node*, Tensor*, Tensor**, size_t, DataTypes::DType);
     void batch_norm_cpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&, Tensor&, Tensor&, bool, float64_t, float64_t);
     void batch_norm_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&, Tensor&, Tensor&, bool, float64_t, float64_t);
@@ -2538,6 +2539,7 @@ namespace BeanTensor::Tensors {
         friend void BeanTensor::Optimization::detail::gradscaler_div_scalar_inplace_cpu(Tensors::Tensor&, float64_t);
         friend void BeanTensor::Optimization::detail::gradscaler_div_scalar_inplace_gpu(Tensors::Tensor&, float64_t);
         friend class BeanTensor::Optimization::GradScaler;
+        friend struct detail::MetalAccess;
         friend void detail::sum_cpu(const Tensor&, const Tensor&);
         friend void detail::sum_gpu(const Tensor&, const Tensor&);
         friend void detail::argmax_cpu(const Tensor&, uint64_t&);

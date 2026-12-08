@@ -325,7 +325,7 @@ int main(const int argc, char** argv) {
         return finish(1);
     }
 
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     if (!run_training(train_sub, test_sub, Device::GPU, cfg.epochs, dash, epoch_lines, failure_lines)) {
         return finish(1);
     }

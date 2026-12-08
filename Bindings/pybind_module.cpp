@@ -705,9 +705,9 @@ PYBIND11_MODULE(beantensor, m) {
 #else
     m.attr("gpu_backend") = py::none();
 #endif
-    // False while the backend cannot yet run a training step (the Metal port
-    // is incremental: tensors move to the GPU before every op is ported).
-#if defined(USE_CUDA) || defined(USE_HIP)
+    // True when a GPU backend is built in: every GPU entry point runs a GPU
+    // kernel or (Metal only) its CPU twin over the shared buffers.
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
     m.attr("gpu_training_supported") = true;
 #else
     m.attr("gpu_training_supported") = false;

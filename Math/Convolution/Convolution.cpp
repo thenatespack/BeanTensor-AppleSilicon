@@ -59,7 +59,7 @@ namespace BeanTensor::Tensors {
         if (this->device == Device::CPU) {
             detail::conv2d_cpu(*this, weight, &bias, out, stride, padding);
         } else if (this->device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
             detail::conv2d_gpu(*this, weight, &bias, out, stride, padding);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();
@@ -116,7 +116,7 @@ namespace BeanTensor::Tensors {
         if (this->device == Device::CPU) {
             detail::conv2d_cpu(*this, weight, nullptr, out, stride, padding);
         } else if (this->device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
             detail::conv2d_gpu(*this, weight, nullptr, out, stride, padding);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();

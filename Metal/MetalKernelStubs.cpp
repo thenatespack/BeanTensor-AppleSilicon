@@ -3,8 +3,9 @@
  * @file MetalKernelStubs.cpp
  * @brief Metal-build definitions for every GPU entry point not yet ported to Metal.
  * @internal
- * Each throws ErrorHandling::NotImplemented naming the function. Porting an
- * op removes its stub on the next regeneration.
+ * Each runs the op's CPU twin over CPU aliases of the shared Metal buffers
+ * (BT_METAL_ON_HOST), or throws ErrorHandling::NotImplemented when there is
+ * none. Porting an op removes its definition on the next regeneration.
  * @endinternal
  */
 #if defined(USE_METAL)
@@ -12,229 +13,116 @@
 #include <cstdint>
 
 #include "Helpers/Errors.h"
+#include "Metal/MetalOps.h"
 #include "Tensor/Tensor.h"
 #include "Math/Activations/Gelu/Gelu.h"
-#include "Math/Activations/Relu/Relu.h"
 #include "Math/Activations/Softmax/Softmax.h"
-#include "Math/Activations/SoftmaxCE/SoftmaxCE.h"
-#include "Math/Autograd/BiasAddG/BiasAddG.h"
 #include "Math/Autograd/ElementwiseG/ElementwiseG.h"
 #include "Math/Autograd/GeluG/GeluG.h"
-#include "Math/Autograd/GradAcc/GradAcc.h"
 #include "Math/Autograd/IndexingG/IndexingG.h"
-#include "Math/Autograd/ReluG/ReluG.h"
-#include "Math/Autograd/SoftmaxCEG/SoftmaxCEG.h"
 #include "Math/Autograd/SoftmaxG/SoftmaxG.h"
-#include "Math/Autograd/TransposeLast2/TransposeLast2.h"
-#include "Math/Compare/Equal/Equal.h"
-#include "Math/Elementwise/Elementwise.h"
-#include "Math/LinearAlgebra/BiasAdd/BiasAdd.h"
-#include "Math/LinearAlgebra/MatMul/Matmul.h"
 #include "Math/Loss/Bce/Bce.h"
 #include "Math/Loss/BceG/BceG.h"
 #include "Math/Loss/BceWithLogits/BceWithLogits.h"
 #include "Math/Loss/BceWithLogitsG/BceWithLogitsG.h"
 #include "Math/Loss/Mse/Mse.h"
 #include "Math/Loss/MseG/MseG.h"
-#include "Math/Normalization/BatchNorm/BatchNorm.h"
-#include "Math/Optimization/Adam/Adam.h"
-#include "Math/Optimization/SgdUpdate/SgdUpdate.h"
 #include "Math/Reductions/Argmax/Argmax.h"
 #include "Math/Reductions/Max/Max.h"
-#include "Math/Reductions/Mean/Mean.h"
 #include "Math/Reductions/Min/Min.h"
-#include "Math/Reductions/Sum/Sum.h"
-#include "Math/Shape/Indexing/Indexing.h"
 #include "Math/Spatial/AvgPool2d/AvgPool2d.h"
-#include "Math/Spatial/MaxPool2d/MaxPool2d.h"
 
-// Declarations name their parameters; the stubs never read them.
+// The NotImplemented definitions never read their parameters.
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
 
 // Math/Activations/Gelu/Gelu.hpp
 namespace BeanTensor::Tensors::detail {
-    void gelu_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("gelu_gpu on the Metal backend"); }
-}
-
-// Math/Activations/Relu/Relu.hpp
-namespace BeanTensor::Tensors::detail {
-    void relu_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("relu_gpu on the Metal backend"); }
+    void gelu_gpu(const Tensor& a0, const Tensor& a1) { BT_METAL_ON_HOST(gelu_cpu, a0, a1); }
 }
 
 // Math/Activations/Softmax/Softmax.hpp
 namespace BeanTensor::Tensors::detail {
-    void softmax_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("softmax_gpu on the Metal backend"); }
-}
-
-// Math/Activations/SoftmaxCE/SoftmaxCE.hpp
-namespace BeanTensor::Tensors::detail {
-    void softmax_ce_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("softmax_ce_gpu on the Metal backend"); }
-}
-
-// Math/Autograd/BiasAddG/BiasAddG.hpp
-namespace BeanTensor::Tensors::detail {
-    void bias_add_g_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bias_add_g_gpu on the Metal backend"); }
+    void softmax_gpu(const Tensor& a0, const Tensor& a1) { BT_METAL_ON_HOST(softmax_cpu, a0, a1); }
 }
 
 // Math/Autograd/ElementwiseG/ElementwiseG.hpp
 namespace BeanTensor::Tensors::detail {
-    void bcast_sum_to_gpu(const Tensor&, const Tensor&, Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bcast_sum_to_gpu on the Metal backend"); }
+    void bcast_sum_to_gpu(const Tensor& a0, const Tensor& a1, Tensor& a2) { BT_METAL_ON_HOST(bcast_sum_to_cpu, a0, a1, a2); }
 }
 
 // Math/Autograd/GeluG/GeluG.hpp
 namespace BeanTensor::Tensors::detail {
-    void gelu_g_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("gelu_g_gpu on the Metal backend"); }
-}
-
-// Math/Autograd/GradAcc/GradAcc.hpp
-namespace BeanTensor::Tensors::detail {
-    void grad_acc_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("grad_acc_gpu on the Metal backend"); }
+    void gelu_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2) { BT_METAL_ON_HOST(gelu_g_cpu, a0, a1, a2); }
 }
 
 // Math/Autograd/IndexingG/IndexingG.hpp
 namespace BeanTensor::Tensors::detail {
-    void index_select_g_gpu(const Tensor&, const Tensor&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("index_select_g_gpu on the Metal backend"); }
-    void gather_g_gpu(const Tensor&, const Tensor&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("gather_g_gpu on the Metal backend"); }
-    void cat_g_gpu(const Tensor&, const Tensor&, size_t, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("cat_g_gpu on the Metal backend"); }
-    void slice_g_gpu(const Tensor&, const Tensor&, const NodeMeta&) { throw BeanTensor::ErrorHandling::NotImplemented("slice_g_gpu on the Metal backend"); }
-}
-
-// Math/Autograd/ReluG/ReluG.hpp
-namespace BeanTensor::Tensors::detail {
-    void relu_g_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("relu_g_gpu on the Metal backend"); }
-}
-
-// Math/Autograd/SoftmaxCEG/SoftmaxCEG.hpp
-namespace BeanTensor::Tensors::detail {
-    void softmax_ce_g_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("softmax_ce_g_gpu on the Metal backend"); }
+    void index_select_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2, size_t a3) { BT_METAL_ON_HOST(index_select_g_cpu, a0, a1, a2, a3); }
+    void gather_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2, size_t a3) { BT_METAL_ON_HOST(gather_g_cpu, a0, a1, a2, a3); }
+    void cat_g_gpu(const Tensor& a0, const Tensor& a1, size_t a2, size_t a3) { BT_METAL_ON_HOST(cat_g_cpu, a0, a1, a2, a3); }
+    void slice_g_gpu(const Tensor& a0, const Tensor& a1, const NodeMeta& a2) { BT_METAL_ON_HOST(slice_g_cpu, a0, a1, a2); }
 }
 
 // Math/Autograd/SoftmaxG/SoftmaxG.hpp
 namespace BeanTensor::Tensors::detail {
-    void softmax_g_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("softmax_g_gpu on the Metal backend"); }
-}
-
-// Math/Autograd/TransposeLast2/TransposeLast2.hpp
-namespace BeanTensor::Tensors::detail {
-    void transpose_last2_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("transpose_last2_gpu on the Metal backend"); }
-}
-
-// Math/Compare/Equal/Equal.hpp
-namespace BeanTensor::Tensors::detail {
-    void equal_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("equal_gpu on the Metal backend"); }
-}
-
-// Math/Elementwise/Elementwise.hpp
-namespace BeanTensor::Tensors::detail {
-    void elementwise_gpu(const Tensor&, const Tensor&, const Tensor&, ElementwiseOp, const ElementwiseBcast&) { throw BeanTensor::ErrorHandling::NotImplemented("elementwise_gpu on the Metal backend"); }
-    void elementwise_scalar_gpu(const Tensor&, const float64_t&, const Tensor&, ElementwiseOp) { throw BeanTensor::ErrorHandling::NotImplemented("elementwise_scalar_gpu on the Metal backend"); }
-    void elementwise_unary_gpu(const Tensor&, const Tensor&, ElementwiseUnaryOp) { throw BeanTensor::ErrorHandling::NotImplemented("elementwise_unary_gpu on the Metal backend"); }
-}
-
-// Math/LinearAlgebra/BiasAdd/BiasAdd.hpp
-namespace BeanTensor::Tensors::detail {
-    void bias_add_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bias_add_gpu on the Metal backend"); }
-}
-
-// Math/LinearAlgebra/MatMul/Matmul.hpp
-namespace BeanTensor::Tensors::detail {
-    void matmul_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("matmul_gpu on the Metal backend"); }
+    void softmax_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2) { BT_METAL_ON_HOST(softmax_g_cpu, a0, a1, a2); }
 }
 
 // Math/Loss/Bce/Bce.hpp
 namespace BeanTensor::Tensors::detail {
-    void bce_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bce_gpu on the Metal backend"); }
+    void bce_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2) { BT_METAL_ON_HOST(bce_cpu, a0, a1, a2); }
 }
 
 // Math/Loss/BceG/BceG.hpp
 namespace BeanTensor::Tensors::detail {
-    void bce_g_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bce_g_gpu on the Metal backend"); }
+    void bce_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2, const Tensor& a3) { BT_METAL_ON_HOST(bce_g_cpu, a0, a1, a2, a3); }
 }
 
 // Math/Loss/BceWithLogits/BceWithLogits.hpp
 namespace BeanTensor::Tensors::detail {
-    void bce_with_logits_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bce_with_logits_gpu on the Metal backend"); }
+    void bce_with_logits_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2) { BT_METAL_ON_HOST(bce_with_logits_cpu, a0, a1, a2); }
 }
 
 // Math/Loss/BceWithLogitsG/BceWithLogitsG.hpp
 namespace BeanTensor::Tensors::detail {
-    void bce_with_logits_g_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("bce_with_logits_g_gpu on the Metal backend"); }
+    void bce_with_logits_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2, const Tensor& a3) { BT_METAL_ON_HOST(bce_with_logits_g_cpu, a0, a1, a2, a3); }
 }
 
 // Math/Loss/Mse/Mse.hpp
 namespace BeanTensor::Tensors::detail {
-    void mse_gpu(const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("mse_gpu on the Metal backend"); }
+    void mse_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2) { BT_METAL_ON_HOST(mse_cpu, a0, a1, a2); }
 }
 
 // Math/Loss/MseG/MseG.hpp
 namespace BeanTensor::Tensors::detail {
-    void mse_g_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("mse_g_gpu on the Metal backend"); }
-}
-
-// Math/Normalization/BatchNorm/BatchNorm.hpp
-namespace BeanTensor::Tensors::detail {
-    void batch_norm_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&, Tensor&, Tensor&, bool, float64_t, float64_t) { throw BeanTensor::ErrorHandling::NotImplemented("batch_norm_gpu on the Metal backend"); }
-}
-
-// Math/Optimization/Adam/Adam.hpp
-namespace BeanTensor::Tensors::detail {
-    void adam_update_gpu(const Tensor&, const Tensor&, const Tensor&, const Tensor&, float64_t, float64_t, float64_t, float64_t, float64_t, float64_t) { throw BeanTensor::ErrorHandling::NotImplemented("adam_update_gpu on the Metal backend"); }
+    void mse_g_gpu(const Tensor& a0, const Tensor& a1, const Tensor& a2, const Tensor& a3) { BT_METAL_ON_HOST(mse_g_cpu, a0, a1, a2, a3); }
 }
 
 // Math/Optimization/GradScaler/GradScaler.cpp
 namespace BeanTensor::Optimization::detail {
-    void gradscaler_div_scalar_inplace_gpu(Tensors::Tensor&, float64_t) { throw BeanTensor::ErrorHandling::NotImplemented("gradscaler_div_scalar_inplace_gpu on the Metal backend"); }
-}
-
-// Math/Optimization/SgdUpdate/SgdUpdate.hpp
-namespace BeanTensor::Tensors::detail {
-    void sgd_update_gpu(const Tensor&, const Tensor&, float64_t) { throw BeanTensor::ErrorHandling::NotImplemented("sgd_update_gpu on the Metal backend"); }
+    void gradscaler_div_scalar_inplace_gpu(Tensors::Tensor& a0, float64_t a1) { BT_METAL_ON_HOST(gradscaler_div_scalar_inplace_cpu, a0, a1); }
 }
 
 // Math/Reductions/Argmax/Argmax.hpp
 namespace BeanTensor::Tensors::detail {
-    void argmax_gpu(const Tensor&, uint64_t&) { throw BeanTensor::ErrorHandling::NotImplemented("argmax_gpu on the Metal backend"); }
-    void argmax_axis_gpu(const Tensor&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("argmax_axis_gpu on the Metal backend"); }
+    void argmax_gpu(const Tensor& a0, uint64_t& a1) { BT_METAL_ON_HOST(argmax_cpu, a0, a1); }
 }
 
 // Math/Reductions/Max/Max.hpp
 namespace BeanTensor::Tensors::detail {
-    void max_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("max_gpu on the Metal backend"); }
-}
-
-// Math/Reductions/Mean/Mean.hpp
-namespace BeanTensor::Tensors::detail {
-    void mean_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("mean_gpu on the Metal backend"); }
+    void max_gpu(const Tensor& a0, const Tensor& a1) { BT_METAL_ON_HOST(max_cpu, a0, a1); }
 }
 
 // Math/Reductions/Min/Min.hpp
 namespace BeanTensor::Tensors::detail {
-    void min_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("min_gpu on the Metal backend"); }
-}
-
-// Math/Reductions/Sum/Sum.hpp
-namespace BeanTensor::Tensors::detail {
-    void sum_gpu(const Tensor&, const Tensor&) { throw BeanTensor::ErrorHandling::NotImplemented("sum_gpu on the Metal backend"); }
-}
-
-// Math/Shape/Indexing/Indexing.hpp
-namespace BeanTensor::Tensors::detail {
-    void index_select_gpu(const Tensor&, const Tensor&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("index_select_gpu on the Metal backend"); }
-    void gather_gpu(const Tensor&, const Tensor&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("gather_gpu on the Metal backend"); }
-    void cat_gpu(const std::vector<Tensor>&, const Tensor&, size_t) { throw BeanTensor::ErrorHandling::NotImplemented("cat_gpu on the Metal backend"); }
+    void min_gpu(const Tensor& a0, const Tensor& a1) { BT_METAL_ON_HOST(min_cpu, a0, a1); }
 }
 
 // Math/Spatial/AvgPool2d/AvgPool2d.hpp
 namespace BeanTensor::Tensors::detail {
-    void avg_pool2d_gpu(const Tensor&, Tensor&, uint32_t, uint32_t) { throw BeanTensor::ErrorHandling::NotImplemented("avg_pool2d_gpu on the Metal backend"); }
-    void avg_pool2d_g_gpu(const Tensor&, Tensor&, uint32_t, uint32_t) { throw BeanTensor::ErrorHandling::NotImplemented("avg_pool2d_g_gpu on the Metal backend"); }
-}
-
-// Math/Spatial/MaxPool2d/MaxPool2d.hpp
-namespace BeanTensor::Tensors::detail {
-    void max_pool2d_gpu(const Tensor&, Tensor&, uint32_t, uint32_t) { throw BeanTensor::ErrorHandling::NotImplemented("max_pool2d_gpu on the Metal backend"); }
-    void max_pool2d_g_gpu(const Tensor&, const Tensor&, Tensor&, uint32_t, uint32_t) { throw BeanTensor::ErrorHandling::NotImplemented("max_pool2d_g_gpu on the Metal backend"); }
+    void avg_pool2d_gpu(const Tensor& a0, Tensor& a1, uint32_t a2, uint32_t a3) { BT_METAL_ON_HOST(avg_pool2d_cpu, a0, a1, a2, a3); }
+    void avg_pool2d_g_gpu(const Tensor& a0, Tensor& a1, uint32_t a2, uint32_t a3) { BT_METAL_ON_HOST(avg_pool2d_g_cpu, a0, a1, a2, a3); }
 }
 #endif

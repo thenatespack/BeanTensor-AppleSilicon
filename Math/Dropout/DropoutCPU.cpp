@@ -139,7 +139,7 @@ namespace BeanTensor::Math::Dropout {
         if (x.device == Tensors::Device::CPU) {
             return train_mask_cpu(x, p, seed);
         } else if (x.device == Tensors::Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
             return train_mask_gpu(x, p, seed);
 #else
             throw ErrorHandling::GPUTaskOnCPUBuild();

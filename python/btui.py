@@ -56,8 +56,7 @@ def probe_gpu() -> bool:
     device all read as unavailable). The result is cached for the process."""
     if not _GPU_PROBE["done"]:
         if not getattr(bt, "gpu_training_supported", True):
-            # The build has a GPU backend that cannot train yet (an incomplete
-            # Metal port): offering GPU training would fail on the first op.
+            # No GPU backend that can train is built in.
             _GPU_PROBE["available"] = False
             _GPU_PROBE["done"] = True
             return False

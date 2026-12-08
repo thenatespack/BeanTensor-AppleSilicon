@@ -31,6 +31,9 @@
 #include "Math/Normalization/BatchNorm/BatchNormShared.h"
 #include "Math/Reductions/ReductionsShared.h"
 #include "Tensor/Tensor.h"
+#if defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
+#endif
 
 #include "Helpers/CPUThreading.h"
 #include "Helpers/Hardware.h"
@@ -339,8 +342,25 @@ namespace BeanTensor::Tensors::detail {
             dbeta.emplace(std::vector(beta.shape, beta.shape + beta.ndim), grad_dtype, beta.device, false);
         }
 
-        if (x.device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_METAL)
+        // The Metal kernels cover float storage with matching input and
+        // gradient dtypes. Anything else runs the CPU path below over the
+        // shared (CPU-visible) buffers once queued kernels using them finish.
+        const auto metal_float = [](const DataTypes::DType dt) {
+            return dt == DataTypes::DType::Float32 || dt == DataTypes::DType::Float16 || dt == DataTypes::DType::BFloat16;
+        };
+        const auto gpu_kernels = x.device == Device::GPU && x.dtype == grad_dtype && output_grad->dtype == grad_dtype &&
+                                 gamma.dtype == x.dtype && metal_float(x.dtype);
+        if (x.device == Device::GPU && !gpu_kernels) {
+            Metal::synchronize(x.data);
+            Metal::synchronize(output_grad->data);
+            Metal::synchronize(gamma.data);
+        }
+#else
+        const auto gpu_kernels = x.device == Device::GPU;
+#endif
+        if (gpu_kernels) {
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
             // The GPU launcher takes offset-applied raw device pointers
             // (BatchNormGArgs) and stream-syncs before returning, so the
             // deltas are complete when accumulate_grad runs below.
@@ -475,8 +495,27 @@ namespace BeanTensor::Tensors::detail {
             dbeta.emplace(std::vector(beta.shape, beta.shape + beta.ndim), grad_dtype, beta.device, false);
         }
 
-        if (x.device == Device::GPU) {
-#if defined(USE_CUDA) || defined(USE_HIP)
+#if defined(USE_METAL)
+        // The Metal kernels cover float storage with matching input and
+        // gradient dtypes. Anything else runs the CPU path below over the
+        // shared (CPU-visible) buffers once queued kernels using them finish.
+        const auto metal_float = [](const DataTypes::DType dt) {
+            return dt == DataTypes::DType::Float32 || dt == DataTypes::DType::Float16 || dt == DataTypes::DType::BFloat16;
+        };
+        const auto gpu_kernels = x.device == Device::GPU && x.dtype == grad_dtype && output_grad->dtype == grad_dtype &&
+                                 gamma.dtype == x.dtype && metal_float(x.dtype);
+        if (x.device == Device::GPU && !gpu_kernels) {
+            Metal::synchronize(x.data);
+            Metal::synchronize(output_grad->data);
+            Metal::synchronize(gamma.data);
+            Metal::synchronize(running_mean.data);
+            Metal::synchronize(running_var.data);
+        }
+#else
+        const auto gpu_kernels = x.device == Device::GPU;
+#endif
+        if (gpu_kernels) {
+#if defined(USE_CUDA) || defined(USE_HIP) || defined(USE_METAL)
             // The GPU launcher takes offset-applied raw device pointers
             // (BatchNormGArgs), the saved running buffers included, and
             // stream-syncs before returning, so the deltas are complete when

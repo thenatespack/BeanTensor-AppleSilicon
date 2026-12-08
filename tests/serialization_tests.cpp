@@ -52,6 +52,8 @@
 #include <hip/hip_runtime.h>
 #elif defined(USE_CUDA)
 #include <cuda_runtime.h>
+#elif defined(USE_METAL)
+#include "Helpers/Metal/MetalRuntime.h"
 #endif
 
 using BeanTensor::Tensors::Device;
@@ -92,6 +94,8 @@ static bool gpu_available() {
 #elif defined(USE_CUDA)
     int32_t count = 0;
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+#elif defined(USE_METAL)
+    return BeanTensor::Metal::device_available();
 #else
     return false;
 #endif
@@ -596,7 +600,7 @@ static void train_steps(Module& net, Tensor& x, Tensor& labels, const int32_t st
     }
 }
 
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
 // CPU-saved -> GPU-loaded is bit-exact for Float32 (and every dtype the
 // conversion contract holds exact); read_element drives the D2H comparison.
 static void test_gpu_roundtrip() {
@@ -1238,7 +1242,7 @@ int main() {
     test_checkpoint_corrupt();
     test_restore_invariants();
     test_metadata_records();
-#if defined(USE_HIP) || defined(USE_CUDA)
+#if defined(USE_HIP) || defined(USE_CUDA) || defined(USE_METAL)
     if (gpu_available()) {
         test_gpu_roundtrip();
     } else {
