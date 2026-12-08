@@ -358,6 +358,12 @@ namespace BeanTensor::Tensors {
          * so sync() is safe to call from inside pool tasks — a blocking get()
          * there can wait on a task no free worker is able to reach. User
          * threads keep the plain blocking wait.
+         * @note A helping wait may run any queued task inline, on top of the
+         * task that is waiting. If that inlined task waits on the task beneath
+         * it, neither can finish (ThreadPoolStuck after the pool's timeout).
+         * The only library task that helping-waits is conv2d backward (on its
+         * output gradient), so a pool task of yours should not wait on the
+         * gradients of a backward() running concurrently on another thread.
          */
         void sync() const {
             std::vector<std::shared_future<void>> tasks;
@@ -410,6 +416,9 @@ namespace BeanTensor::Tensors {
          * @brief Make a copy of this tensor.
          * @param hard_copy Deep-copy the buffer (true) or share it as a view (false).
          * @return The cloned tensor.
+         * @throws Any error stored by a pending task on this tensor or, for a
+         * hard copy, on any tensor aliasing its buffer (thrown once: the
+         * task list is drained, as by sync()).
          */
         [[nodiscard]] Tensor clone(bool hard_copy = true);
 

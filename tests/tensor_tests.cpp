@@ -20,6 +20,7 @@
 #include <optional>
 #include <vector>
 
+#include "Helpers/CPUThreading.h"
 #include "Helpers/Hardware.h"
 #include "Intrinsics/AVX2/DTypeConversions.h"
 #include "Intrinsics/AVX512/DTypeConversions.h"
@@ -1883,6 +1884,22 @@ static void test_sibling_alias_handoff(const Device dev, const bool move_owner) 
     }
 }
 
+// A pool task that waits on a GPU random() fill must not stall: the fill
+// used to run as a pool task that helping-waited on its own chunks, which
+// could run this task inline on top of the fill it waits for.
+static void test_pool_task_waits_on_gpu_random() {
+    for (int iter = 0; iter < 10; ++iter) {
+        Tensor o({1024, 512}, DType::Float32, Device::GPU);
+        o.set_zero();
+        o.sync();
+        auto a = o.clone(false);
+        a.random(5.0, 6.0, iter);
+        auto done = BeanTensor::Threading::GetCPUThreadPool().submit([&a] { a.sync(); });
+        done.get();
+        CHECK(all_in_range(a));
+    }
+}
+
 int32_t main() {
     std::cout << "TensorTests" << std::endl;
     test_fills_cpu();
@@ -1907,6 +1924,7 @@ int32_t main() {
         test_sibling_alias_handoff(Device::GPU, false);
         test_sibling_alias_handoff(Device::CPU, true);
         test_sibling_alias_handoff(Device::GPU, true);
+        test_pool_task_waits_on_gpu_random();
         test_view_of_view_handoff(Device::GPU, false);
         test_view_of_view_handoff(Device::CPU, true);
         test_view_of_view_handoff(Device::GPU, true);

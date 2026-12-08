@@ -862,34 +862,18 @@ namespace BeanTensor::Tensors::detail {
             throw ErrorHandling::DirectFunctionCallOnWrongDataSource("GPU", stringify_device_source(t.device));
         }
         t.sync();
-        const auto worker = [&t, min, max, seed] {
-            // This body runs on a pool worker, so temp's queued work (the
-            // chunked host fill, then the upload) is awaited with a helping
-            // wait: the worker keeps executing pool tasks (its own fill
-            // chunks included) until the futures are ready.
-            auto& pool = Threading::GetCPUThreadPool();
-            const auto help_sync = [&pool](const Tensor& pending) {
-                const auto tasks = std::move(pending.pending_tasks);
-                pending.pending_tasks.clear();
-                pool.HelpWait(tasks);
-                // Every future is ready now: get() only rethrows task errors.
-                for (const auto& f : tasks) {
-                    f.get();
-                }
-            };
-            auto temp = Tensor({t.numel}, t.dtype, Device::CPU, false);
-            temp.random(min, max, seed);
-            help_sync(temp);
-            move_to_gpu(temp);
-            help_sync(temp);
-            // Never call sync() inside a tensor's own worker (documented deadlock).
-            t.kill_gpu_data(); // free the previous allocation
-            t.data = temp.data;
-            temp.data = nullptr;
-        };
-        auto& threadMgr = Threading::GetCPUThreadPool();
-        const auto future = threadMgr.submit(worker, Threading::TaskPriority::High).share();
-        t.give_future(future);
+        // Generated and uploaded on the calling thread, never inside a pool
+        // task: a pool task that waited (helping) on its own fill chunks
+        // could run a caller's task inline, and a caller task waiting on this
+        // fill then sat on top of the task it waited for (ThreadPoolStuck).
+        // The copy writes into t's own buffer, so a non-owning alias (a fill
+        // through a view) fills the viewed elements.
+        auto temp = Tensor({t.numel}, t.dtype, Device::CPU, false);
+        temp.random(min, max, seed);
+        temp.sync();
+        if (t.nbytes != 0) {
+            CUDA_CHECK_ERROR(cudaMemcpy(t.data, temp.data, t.nbytes, cudaMemcpyHostToDevice));
+        }
     }
 
     /**

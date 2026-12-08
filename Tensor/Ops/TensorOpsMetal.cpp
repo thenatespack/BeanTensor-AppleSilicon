@@ -170,24 +170,14 @@ namespace BeanTensor::Tensors::detail {
             throw ErrorHandling::DirectFunctionCallOnWrongDataSource("GPU", stringify_device_source(t.device));
         }
         t.sync();
-        const auto worker = [&t, min, max, seed] {
-            auto temp = Tensor({t.numel}, t.dtype, Device::CPU, false);
-            temp.random(min, max, seed);
-            // A helping wait: this pool worker keeps executing pool tasks (the
-            // fill's own chunks included) until temp's futures are ready.
-            auto& pool = Threading::GetCPUThreadPool();
-            const auto tasks = std::move(temp.pending_tasks);
-            temp.pending_tasks.clear();
-            pool.HelpWait(tasks);
-            for (const auto& f : tasks) {
-                f.get();
-            }
-            // Never call sync() inside a tensor's own worker (documented deadlock).
-            Metal::copy(t.data, temp.data, t.nbytes);
-        };
-        auto& pool = Threading::GetCPUThreadPool();
-        const auto future = pool.submit(worker, Threading::TaskPriority::High).share();
-        t.give_future(future);
+        // Generated on the calling thread, never inside a pool task: a pool
+        // task that waited (helping) on its own fill chunks could run a
+        // caller's task inline, and a caller task waiting on this fill then
+        // sat on top of the task it waited for (ThreadPoolStuck).
+        auto temp = Tensor({t.numel}, t.dtype, Device::CPU, false);
+        temp.random(min, max, seed);
+        temp.sync();
+        Metal::copy(t.data, temp.data, t.nbytes);
     }
 
     void move_to_gpu(Tensor& t) {

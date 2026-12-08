@@ -407,6 +407,8 @@ namespace BeanTensor::Tensors {
      * offset and strides.
      * @param hard_copy Deep-copy the elements (true) or share the buffer as a view (false).
      * @return The cloned tensor.
+     * @throws Any error stored by a pending task on this tensor or, for a
+     * hard copy, on any tensor aliasing its buffer (sync_aliases).
      */
     Tensor Tensor::clone(const bool hard_copy) {
 
@@ -948,7 +950,7 @@ namespace BeanTensor::Tensors {
 
     /**
      * Views alias one buffer but each syncs only its own queued work, so a
-     * copy of the buffer (a transfer, or a hand-off clone) first settles the
+     * copy of the buffer (clone(true), a transfer, or a hand-off clone) first settles the
      * whole family: every ancestor through view_parents and every tensor
      * reachable from those through children.
      * @brief Wait for pending work on every tensor aliasing this buffer.
