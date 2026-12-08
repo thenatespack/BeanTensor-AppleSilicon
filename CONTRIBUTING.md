@@ -68,7 +68,7 @@ Here is a example file Doxygen comment, it goes at the top of all new files.
     - `Module::named_parameters()`'s `Tensor*` pairs.
     - `BatchNorm::running_stats()`'s const pair,
     - `DataLoader::Iterator`'s dereference (where bindings use `next_batch()`).
-- Never call `sync()` inside a pool worker, it will deadlock. Blocking waits belong on user threads.
+- Inside a pool task, wait with `sync()` or `Threading::HelpWait`, never a blocking `get()`. Do not submit a pool task that syncs a tensor while CPU/Metal `convert_dtype`, conv2d backward, or CUDA/HIP conv2d forward is still running on it: the helping wait can stack the task on that op and stall (see the execution model in docs/architecture.md).
 - If you claim a size/layout/ABI fact, Verify it (compile + offsetof/static_assert).
 
 ## Pull requests

@@ -109,7 +109,7 @@ bf16 = bt.Tensor.from_bytes(bytes([0x80, 0x3F]), (1,), bt.DType.BFloat16)
 | `shape` | property | Tuple of ints, e.g. `(2, 3)`. |
 | `dtype` | property | A `bt.DType` value. |
 | `device` | property | `bt.Device.CPU` or `bt.Device.GPU`. |
-| `sync()` | method | Blocks until queued work touching this tensor has finished and any pending error is raised. Never call it from a pool worker (documented deadlock); from Python user threads it is the normal drain. |
+| `sync()` | method | Blocks until queued work touching this tensor has finished and any pending error is raised. From Python (which never runs on a pool worker) it is the normal drain. |
 | `set_zero()` | method | Zeroes the payload in place. |
 | `to(device)` | method | In-place, blocking move between CPU and GPU; returns `None`. The accumulated gradient rides along, so a parameter and its grad always share a device. Raises `RuntimeError` on a CPU-only build. |
 | `convert_dtype(new_dtype)` | method | In-place dtype conversion with the engine's default `PERMISSIVE` clamp rule (float narrows RNE, float→int truncates toward zero and clamps, NaN→0); returns `None`. Asynchronous — sync before reading `dtype` or feeding the result onward. |
