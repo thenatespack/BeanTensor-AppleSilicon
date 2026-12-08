@@ -18,7 +18,14 @@ constant float BT_FP16_MAX = 65504.0f;
 constant float BT_FP16_MIN = -65504.0f;
 
 inline float bt_widen(float v) { return v; }
-inline float bt_widen(bt_f16 v) { return float(as_type<half>(v.bits)); }
+inline float bt_widen(bt_f16 v) {
+    // The hardware half -> float conversion canonicalizes NaNs; build a NaN's
+    // float bits directly so its sign and payload survive, as on the CPU.
+    if ((v.bits & 0x7C00u) == 0x7C00u && (v.bits & 0x03FFu) != 0u) {
+        return as_type<float>((uint(v.bits & 0x8000u) << 16) | 0x7F800000u | (uint(v.bits & 0x03FFu) << 13));
+    }
+    return float(as_type<half>(v.bits));
+}
 inline float bt_widen(bt_bf16 v) { return as_type<float>(uint(v.bits) << 16); }
 
 // Apple GPUs flush float32 subnormals in float compares (in every math mode),

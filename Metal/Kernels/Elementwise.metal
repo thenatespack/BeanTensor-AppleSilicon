@@ -213,7 +213,7 @@ inline float bt_ew_unary_apply(float v) {
         return precise::exp(v);
     } else if (Op == 1) {
         if (bt_is_nan_bits(v)) {
-            return bt_quiet_nan(v); // the CPU log keeps the input's payload
+            return v; // the CPU log returns a NaN input unchanged
         }
         // A subnormal input would be flushed to 0 (log -> -inf): rebuild it
         // as m * 2^-149 from the bits (int -> float is exact for m < 2^23).

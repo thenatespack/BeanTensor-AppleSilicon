@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -79,6 +80,9 @@ namespace BeanTensor::Metal {
             // Committed command buffers not yet completed, by sequence number.
             std::mutex inflight_mutex;
             std::map<uint64_t, id<MTLCommandBuffer>> inflight;
+            // Failed command buffers whose stream_event value is still to be
+            // raised from the CPU (guarded by inflight_mutex; see encode()).
+            std::set<uint64_t> failed_unsignaled;
 
             // First asynchronous command-buffer failure, reported (and
             // cleared) by the next synchronize().
@@ -550,23 +554,32 @@ namespace BeanTensor::Metal {
                     Runtime* const rtp = &rt;
                     const uint64_t seq = rt.open_seq;
                     [rt.open_cb addCompletedHandler:^(id<MTLCommandBuffer> cb) {
-                        {
-                            const std::lock_guard ilock(rtp->inflight_mutex);
-                            rtp->inflight.erase(seq);
+                        const bool failed = [cb status] == MTLCommandBufferStatusError;
+                        if (failed) {
+                            const std::lock_guard elock(rtp->error_mutex);
+                            if (rtp->async_error.empty()) {
+                                rtp->async_error = "Metal command buffer failed: " + to_string([cb error]);
+                            }
                         }
-                        if ([cb status] == MTLCommandBufferStatusError) {
-                            {
-                                const std::lock_guard elock(rtp->error_mutex);
-                                if (rtp->async_error.empty()) {
-                                    rtp->async_error = "Metal command buffer failed: " + to_string([cb error]);
-                                }
+                        const std::lock_guard ilock(rtp->inflight_mutex);
+                        rtp->inflight.erase(seq);
+                        if (failed) {
+                            rtp->failed_unsignaled.insert(seq);
+                        }
+                        // A failed buffer may never reach its signal, which
+                        // would stall every later buffer. Raise it from the
+                        // CPU once every lower-numbered buffer has completed:
+                        // their own signals have then executed, so the value
+                        // only moves forward.
+                        while (!rtp->failed_unsignaled.empty()) {
+                            const uint64_t f = *rtp->failed_unsignaled.begin();
+                            if (!rtp->inflight.empty() && rtp->inflight.begin()->first < f) {
+                                break;
                             }
-                            // A failed buffer may never reach its signal; raise
-                            // it here so the buffers waiting on it still run
-                            // (and complete) instead of stalling the stream.
-                            if ([rtp->stream_event signaledValue] < seq) {
-                                rtp->stream_event.signaledValue = seq;
+                            if ([rtp->stream_event signaledValue] < f) {
+                                rtp->stream_event.signaledValue = f;
                             }
+                            rtp->failed_unsignaled.erase(rtp->failed_unsignaled.begin());
                         }
                     }];
                     [rt.open_cb encodeWaitForEvent:rt.stream_event value:seq - 1];
