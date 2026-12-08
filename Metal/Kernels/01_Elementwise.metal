@@ -172,6 +172,58 @@ inline uint bt_soft_add(uint ua, uint ub) {
     return bt_soft_round(a.s, m, a.e - 38, false);
 }
 
+// pow for non-NaN operands. The GPU flushes a subnormal operand to zero and
+// a result below FLT_MIN to zero; the CPU's std::pow keeps both. Those
+// elements are rebuilt from normal-range pieces, the subnormal result
+// rounded once by bt_soft_mul, so they agree with the CPU to a couple of ulp.
+inline float bt_pow(float a, float b) {
+    const uint ua = as_type<uint>(a);
+    const uint ub = as_type<uint>(b);
+    if (bt_f32_subnormal(ub)) {
+        // A subnormal exponent classifies like FLT_MIN of its sign (nonzero,
+        // not an integer) and gives 1 for any positive finite base; a
+        // subnormal base moved to the normal range keeps that answer.
+        const float bn = as_type<float>((ub & 0x80000000u) | 0x00800000u);
+        const float an = bt_f32_subnormal(ua) ? as_type<float>(ua | 0x00800000u) : a;
+        return precise::pow(an, bn);
+    }
+    const bool a_sub = bt_f32_subnormal(ua);
+    if (!a_sub) {
+        const float r = precise::pow(a, b);
+        const bool ordinary = !bt_f32_zero(ua) && !bt_f32_inf(ua) && isfinite(b) && !bt_f32_zero(ub) && (ua & 0x7FFFFFFFu) != 0x3F800000u;
+        if (!ordinary || !bt_f32_tiny(as_type<uint>(r))) {
+            return r;
+        }
+    } else if (!isfinite(b) || bt_f32_zero(ub)) {
+        return precise::pow(a, b); // same answer as for a zero base
+    }
+    // b is a finite normal, a finite nonzero. Sign first: a negative base
+    // needs an integer exponent (else the NaN precise::pow gives), and an
+    // odd one makes the result negative.
+    const bool neg = (ua & 0x80000000u) != 0;
+    bool odd = false;
+    if (neg) {
+        if (trunc(b) != b) {
+            return precise::pow(as_type<float>(ua | 0x00800000u), b);
+        }
+        odd = fabs(b) < 16777216.0f && (long(b) & 1l) != 0;
+    }
+    const uint ux = ua & 0x7FFFFFFFu;
+    uint mag;
+    if (a_sub) {
+        // |a| = xn * 2^-64 with xn normal (exact), so
+        // |a|^b = xn^b * 2^(-64 b); both factors stay in range whenever the
+        // result is finite and nonzero.
+        const float xn = as_type<float>(bt_soft_mul(ux, 0x5F800000u));
+        mag = bt_soft_mul(as_type<uint>(precise::pow(xn, b)), as_type<uint>(precise::exp2(-64.0f * b)));
+    } else {
+        // Result below FLT_MIN: its square root is normal; square it once.
+        const uint h = as_type<uint>(precise::pow(as_type<float>(ux), 0.5f * b));
+        mag = bt_soft_mul(h, h);
+    }
+    return as_type<float>(odd ? (mag | 0x80000000u) : mag);
+}
+
 template<uint Op>
 inline float bt_ew_apply(float a, float b) {
     if (Op != 4 && (isnan(a) || isnan(b))) {
@@ -197,7 +249,7 @@ inline float bt_ew_apply(float a, float b) {
         if (isnan(a)) {
             return bt_f32_zero(as_type<uint>(b)) ? 1.0f : bt_quiet_nan(a);
         }
-        return precise::pow(a, b);
+        return bt_pow(a, b);
     }
     const uint ua = as_type<uint>(a);
     const uint ub = as_type<uint>(b);
@@ -229,6 +281,12 @@ inline float bt_ew_unary_apply(float v) {
         return bt_quiet_nan(Op == 2 ? as_type<float>(as_type<uint>(v) ^ 0x80000000u) : v);
     }
     if (Op == 0) {
+        // exp(v) < FLT_MIN would be flushed: square the normal exp(v / 2)
+        // once, rounding to the subnormal like the CPU.
+        if (v < -87.33654f) { // ln(FLT_MIN)
+            const uint h = as_type<uint>(precise::exp(0.5f * v));
+            return as_type<float>(bt_soft_mul(h, h));
+        }
         return precise::exp(v);
     } else if (Op == 1) {
         // A subnormal input would be flushed to 0 (log -> -inf): rebuild it
@@ -242,7 +300,12 @@ inline float bt_ew_unary_apply(float v) {
         }
         return precise::log(v);
     } else if (Op == 2) {
-        return 1.0f / (1.0f + precise::exp(-v));
+        const float d = 1.0f + precise::exp(-v);
+        if (v < -87.33654f) {
+            // 1 / d below FLT_MIN would be flushed.
+            return as_type<float>(bt_soft_div(as_type<uint>(1.0f), as_type<uint>(d)));
+        }
+        return 1.0f / d;
     } else {
         return 1.0f - 2.0f / (precise::exp(2.0f * v) + 1.0f);
     }

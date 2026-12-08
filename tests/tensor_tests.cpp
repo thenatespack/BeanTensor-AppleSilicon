@@ -1831,6 +1831,43 @@ static void test_fill_views(const Device dev) {
     CHECK(h2.at<float32_t>({0, 1}) == 0.0f && h2.at<float32_t>({3, 0}) == 1.0f && h2.at<float32_t>({3, 2}) == 0.0f);
 }
 
+// A write queued through one alias must land before any copy of the shared
+// buffer: the owner's death hands a sibling view its copy, and the owner's
+// device move copies the buffer. Views sync only their own work.
+static bool all_in_range(const Tensor& t) {
+    auto h = const_cast<Tensor&>(t).clone(true);
+    h.to(Device::CPU);
+    h.sync();
+    std::vector<float> v(h.byte_count() / sizeof(float));
+    h.read_element(0, v.data(), v.size() * sizeof(float));
+    for (const float x : v) {
+        if (!(x >= 5.0f && x <= 6.0f)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_sibling_alias_handoff(const Device dev, const bool move_owner) {
+    for (int iter = 0; iter < 3; ++iter) {
+        auto owner = std::make_unique<Tensor>(std::vector<size_t>{2048, 1024}, DType::Float32, dev);
+        owner->set_zero();
+        owner->sync();
+        auto a = owner->clone(false);
+        auto b = owner->clone(false);
+        auto g = b.clone(false); // a view of a view, written through below
+        a.random(5.0, 6.0, 7 + iter);
+        if (move_owner) {
+            owner->to(dev == Device::CPU ? Device::GPU : Device::CPU);
+            CHECK(all_in_range(*owner));
+        } else {
+            owner.reset();
+            CHECK(all_in_range(b));
+            CHECK(all_in_range(g));
+        }
+    }
+}
+
 int32_t main() {
     std::cout << "TensorTests" << std::endl;
     test_fills_cpu();
@@ -1850,7 +1887,11 @@ int32_t main() {
     test_view_handoff_slice();
     test_view_of_view_handoff(Device::CPU, false);
     test_fill_views(Device::CPU);
+    test_sibling_alias_handoff(Device::CPU, false);
     if (gpu_available()) {
+        test_sibling_alias_handoff(Device::GPU, false);
+        test_sibling_alias_handoff(Device::CPU, true);
+        test_sibling_alias_handoff(Device::GPU, true);
         test_view_of_view_handoff(Device::GPU, false);
         test_view_of_view_handoff(Device::CPU, true);
         test_view_of_view_handoff(Device::GPU, true);

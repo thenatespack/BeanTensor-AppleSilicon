@@ -8,6 +8,7 @@
 #include "Tensor.h"
 
 #include <algorithm>
+#include <unordered_set>
 #include <cstring>
 #include <optional>
 #include <random>
@@ -531,7 +532,8 @@ namespace BeanTensor::Tensors {
         if (new_device != Device::CPU && new_device != Device::GPU) [[unlikely]] {
             throw ErrorHandling::NotImplemented();
         }
-        sync();
+        // The copy below reads the buffer every alias writes: settle them all.
+        sync_aliases();
 
         // Non-contiguous views would require a strided materialization before
         // the transfer; reject them loudly before any topology or buffer
@@ -960,6 +962,33 @@ namespace BeanTensor::Tensors {
      * @throws ErrorHandling::GPUError GPU clone copy failed.
      * @throws ErrorHandling::GPUTaskOnCPUBuild GPU tensor on a CPU-only build.
      */
+    /**
+     * Views alias one buffer but each syncs only its own queued work, so a
+     * copy of the buffer (a transfer, or a hand-off clone) first settles the
+     * whole family: every ancestor through view_parents and every tensor
+     * reachable from those through children.
+     * @brief Wait for pending work on every tensor aliasing this buffer.
+     */
+    void Tensor::sync_aliases() const {
+        std::vector<const Tensor*> family{this};
+        std::unordered_set<const Tensor*> seen{this};
+        for (size_t i = 0; i < family.size(); ++i) {
+            for (const Tensor* const p : family[i]->view_parents) {
+                if (seen.insert(p).second) {
+                    family.push_back(p);
+                }
+            }
+            for (const Tensor* const c : family[i]->children) {
+                if (seen.insert(c).second) {
+                    family.push_back(c);
+                }
+            }
+        }
+        for (const Tensor* const t : family) {
+            t->sync();
+        }
+    }
+
     void Tensor::notify_child(Tensor* parent) {
         // Settle this view's own pending writes before anything copies the
         // buffer, its child views included (they only sync themselves).
@@ -1257,24 +1286,31 @@ namespace BeanTensor::Tensors {
         }
     }
 
-    /**
-     * @brief Set every element of the tensor to one.
-     */
     bool Tensor::fill_through_view(const std::function<void(Tensor&)>& fill) {
         if (this->offset == 0 && this->is_contiguous) {
             return false;
         }
         const auto elem_bytes = DataTypes::dtype_bytes(this->dtype);
-        auto stand_in = Tensor(std::vector(this->shape, this->shape + this->ndim), this->dtype, this->device, false);
         if (this->is_contiguous) {
+            // A non-owning alias at the view's first element: built from a
+            // one-element tensor so the fill allocates nothing view-sized.
+            auto stand_in = Tensor(std::vector<size_t>{1}, this->dtype, this->device, false);
             stand_in.kill_cpu_data();
             stand_in.kill_gpu_data();
+            for (size_t i = 0; i < BT_TENSOR_MAX_DIMS; ++i) {
+                stand_in.shape[i] = this->shape[i];
+                stand_in.dims[i] = this->dims[i];
+            }
+            stand_in.ndim = this->ndim;
+            stand_in.numel = this->numel;
+            stand_in.nbytes = this->nbytes;
             stand_in.owns_data = false;
             stand_in.data = static_cast<uint8_t*>(this->data) + this->offset * elem_bytes;
             fill(stand_in);
             stand_in.sync();
             return true;
         }
+        auto stand_in = Tensor(std::vector(this->shape, this->shape + this->ndim), this->dtype, this->device, false);
         fill(stand_in);
         stand_in.sync();
         if (this->numel == 0) {
@@ -1302,6 +1338,9 @@ namespace BeanTensor::Tensors {
         return true;
     }
 
+    /**
+     * @brief Set every element of the tensor to one.
+     */
     void Tensor::set_one() {
         sync();
         if (fill_through_view([](Tensor& t) { t.set_one(); })) {

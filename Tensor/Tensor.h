@@ -2201,6 +2201,12 @@ namespace BeanTensor::Tensors {
         void notify_child(Tensor* parent);
 
         /**
+         * @brief Wait for pending work on every tensor aliasing this buffer
+         * (view ancestors, and every view of them).
+         */
+        void sync_aliases() const;
+
+        /**
          * Fills write numel elements from the buffer base, which is only
          * right for a tensor that starts there contiguously. For a view this
          * runs `fill` on a contiguous stand-in instead: a non-owning alias at
@@ -2241,6 +2247,9 @@ namespace BeanTensor::Tensors {
                 return;
             }
             if (this->owns_data) {
+                // Each clone copies the shared buffer: every alias's queued
+                // writes must have landed first, not just the cloned view's.
+                this->sync_aliases();
                 // Unlink each child as soon as it owns its copy: if a later
                 // child throws, the handed-off ones must not be handed off
                 // again (a retry of to(), or this tensor's death).

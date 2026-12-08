@@ -26,6 +26,7 @@
 #include <limits>
 #include <string>
 #include <type_traits>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -2606,6 +2607,77 @@ static void test_broadcast_rows_dispatch() {
     CHECK(near(unpack_hi(ps.at<float16x2_t>({1, 5})), 19.0f, 1e-3));
 }
 
+// exp, sigmoid, and pow with subnormal operands or results: the GPU must not
+// flush them (Apple GPUs flush float32 subnormals); within a few ulp of the
+// CPU, NaN for NaN, and the CPU's special cases exactly.
+static void test_gpu_subnormal_transcendentals() {
+    const auto u2f = [](const uint32_t u) { return idet::bit_cast_memcpy<float32_t>(u); };
+    const auto f2u = [](const float32_t f) { return idet::bit_cast_memcpy<uint32_t>(f); };
+    const std::vector<std::pair<uint32_t, uint32_t>> cases = {
+        {0x00000001u, 0x3F000000u}, // pow(min subnormal, 0.5) = 2^-74.5
+        {0x007FFFFFu, 0xBF800000u}, // pow(max subnormal, -1)
+        {0x00000000u, 0x00000001u}, // pow(0, subnormal) = 0
+        {0x7F800000u, 0x00000001u}, // pow(inf, subnormal) = inf
+        {0xC0000000u, 0x00000001u}, // pow(-2, subnormal) = NaN
+        {0x00000005u, 0x00800000u}, // pow(subnormal, FLT_MIN) = 1
+        {0x7F7FFFFFu, 0xBF800000u}, // pow(FLT_MAX, -1) = 2^-128
+        {0x80000003u, 0xBF800000u}, // pow(-subnormal, -1): odd integer exponent keeps the sign
+        {0xC2C80000u, 0x00000000u}, // exp/sigmoid(-100): subnormal results
+        {0xC2B00000u, 0x00000000u}, // exp/sigmoid(-88)
+    };
+    const auto n = cases.size();
+    std::vector<float32_t> av(n), bv(n);
+    for (size_t i = 0; i < n; ++i) {
+        av[i] = u2f(cases[i].first);
+        bv[i] = u2f(cases[i].second);
+    }
+    const auto make = [&](const std::vector<float32_t>& v, const Device dev) {
+        Tensor t({n}, DType::Float32, Device::CPU);
+        t.write_element(0, v.data(), n * sizeof(float32_t));
+        if (dev == Device::GPU) {
+            t.to(Device::GPU);
+        }
+        return t;
+    };
+    const auto read = [&](Tensor t) {
+        t.sync();
+        t.to(Device::CPU);
+        t.sync();
+        std::vector<uint32_t> out(n);
+        t.read_element(0, out.data(), n * sizeof(uint32_t));
+        return out;
+    };
+    const auto key = [](const uint32_t u) { return (u & 0x80000000u) ? -int64_t(u & 0x7FFFFFFFu) : int64_t(u); };
+    const auto is_nan = [](const uint32_t u) { return (u & 0x7FFFFFFFu) > 0x7F800000u; };
+    for (int op = 0; op < 3; ++op) {
+        std::vector<uint32_t> r[2];
+        int k = 0;
+        for (const Device dev : {Device::CPU, Device::GPU}) {
+            auto a = make(av, dev);
+            auto b = make(bv, dev);
+            r[k++] = read(op == 0 ? a.pow(b) : op == 1 ? a.exp() : a.sigmoid());
+        }
+        for (size_t i = 0; i < n; ++i) {
+            if (op != 0 && cases[i].second != 0) {
+                continue; // exp/sigmoid rows only
+            }
+            if (is_nan(r[0][i]) || is_nan(r[1][i])) {
+                CHECK(is_nan(r[0][i]) && is_nan(r[1][i]));
+                continue;
+            }
+            CHECK(std::llabs(key(r[0][i]) - key(r[1][i])) <= 4);
+        }
+        if (op == 0) {
+            CHECK(r[1][2] == 0u && r[1][3] == 0x7F800000u && r[1][5] == f2u(1.0f) && r[1][0] != 0u && r[1][6] != 0u);
+            CHECK((r[1][7] & 0x80000000u) != 0u);
+        } else if (op == 1) {
+            CHECK(r[1][8] != 0u && r[1][9] != 0u);
+        } else {
+            CHECK(r[1][9] != 0u); // sigmoid(-100) is 0 everywhere: exp(100) overflows
+        }
+    }
+}
+
 int main() {
     test_arith_f32_f64();
     test_arith_ints();
@@ -2637,6 +2709,7 @@ int main() {
         test_gpu_cpu_parity_broadcast();
         test_gpu_cpu_parity_scalar();
         test_gpu_cpu_parity_large();
+        test_gpu_subnormal_transcendentals();
     } else {
         std::cerr << "SKIP: no GPU device available\n";
     }
