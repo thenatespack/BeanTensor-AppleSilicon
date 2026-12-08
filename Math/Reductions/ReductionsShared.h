@@ -214,16 +214,6 @@ namespace BeanTensor::Tensors::detail::reductions_shared {
      */
     inline void drain(const std::vector<std::shared_future<void>>& futures) {
         auto first_error = std::exception_ptr{};
-        // On a pool worker, keep running pool tasks (these chunks among
-        // them) instead of blocking; the get() loop below still joins every
-        // chunk and rethrows the first error.
-        if (Threading::IsInPoolWorker()) {
-            try {
-                Threading::GetCPUThreadPool().HelpWait(futures);
-            } catch (...) {
-                // A stall report; the blocking joins below still run.
-            }
-        }
         for (const auto& f : futures) {
             try {
                 f.get();

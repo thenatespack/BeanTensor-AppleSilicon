@@ -7,7 +7,6 @@
  * @date 2026-12-03
  */
 #pragma once
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -15,7 +14,6 @@
 #include <functional>
 #include <future>
 #include <limits>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -49,7 +47,6 @@ namespace BeanTensor::Threading {
      * Sentinel for "no CCD group pinned" in telemetry (WorkerSnapshot::pinned_group).
      */
     inline constexpr uint32_t no_pinned_group = std::numeric_limits<uint32_t>::max();
-    inline constexpr size_t no_task_sequence = std::numeric_limits<size_t>::max();
 
     /**
      * What one pool worker is doing right now, for live views.
@@ -104,7 +101,6 @@ namespace BeanTensor::Threading {
         TaskPriority priority;
         size_t sequence;
         uint32_t pinned_group = no_pinned_group; // CCD pin captured at submit_to_group time
-        size_t parent_sequence = no_task_sequence; // the task running on the submitting thread, if any
     };
 
     /**
@@ -136,15 +132,6 @@ namespace BeanTensor::Threading {
          * own deque when claiming work.
          */
         inline thread_local size_t worker_index = 0;
-
-        /**
-         * Sequence of the innermost task running on this thread, and the
-         * sequences of every task on its stack (helped tasks nest);
-         * no_task_sequence / empty outside tasks. A helping wait runs only tasks that
-         * cannot be waiting on a task of this stack (see ThreadPool::HelpWait).
-         */
-        inline thread_local size_t current_task_sequence = no_task_sequence;
-        inline thread_local std::vector<size_t> task_stack{}; // sequences, outermost first
 
         /**
          * Current steady_clock time in milliseconds — the timebase for task
@@ -218,7 +205,7 @@ namespace BeanTensor::Threading {
          * @param num_threads
          */
         explicit ThreadPool(const size_t num_threads)
-            : deques(num_threads), telemetry(num_threads), deque_mutexes(num_threads), max_spares(std::max<size_t>(8, 4 * num_threads)) {
+            : deques(num_threads), telemetry(num_threads), deque_mutexes(num_threads) {
                 for (size_t i = 0; i < num_threads; i++) {
                     this->threads.emplace_back([this, i] {
                         detail::worker_index = i;
@@ -241,11 +228,9 @@ namespace BeanTensor::Threading {
                                 return;
                             }
                             std::unique_lock lock(this->sleep_mutex);
-                            ++this->idle_workers;
                             this->sleep_cv.wait(lock, [this] {
                                 return this->stop.load() || this->queued_count.load() > 0;
                             });
-                            --this->idle_workers;
                             if (
                                 const bool drained = this->stop.load() && this->queued_count.load() == 0;
                                 drained
@@ -271,18 +256,6 @@ namespace BeanTensor::Threading {
                 for (auto& t : threads) {
                     if (t.joinable()) {
                         t.join();
-                    }
-                }
-                // Spares exit once the queues drain under stop; no new spare
-                // starts after stop is set.
-                auto remaining = std::vector<Spare>{};
-                {
-                    const auto lock = std::lock_guard{this->spare_mutex};
-                    remaining.swap(this->spares);
-                }
-                for (auto& spare : remaining) {
-                    if (spare.thread.joinable()) {
-                        spare.thread.join();
                     }
                 }
             }
@@ -370,24 +343,32 @@ namespace BeanTensor::Threading {
                 }
                 const auto idx = detail::worker_index < this->deques.size() ? detail::worker_index : size_t{0};
                 auto& tele = this->telemetry[idx];
-                const auto status_guard = HelpStatusGuard{tele};
                 auto last_progress_ms = detail::now_steady_ms();
                 while (true) {
                     if (
                         const auto status = f.wait_for(std::chrono::duration<int>::zero());
                         status == std::future_status::ready
                     ) {
+                        tele.futures_awaited.store(0, std::memory_order_relaxed);
                         return;
                     }
                     tele.status.store(WorkerStatus::HelpWaiting, std::memory_order_relaxed);
                     tele.futures_awaited.store(1, std::memory_order_relaxed);
-                    if (auto task = this->claim_for_help(idx)) {
+                    if (auto task = this->pop_own(idx)) {
                         tele.futures_awaited.store(0, std::memory_order_relaxed);
                         this->execute_task(std::move(*task), TaskProvenance::Helped);
                         last_progress_ms = detail::now_steady_ms();
                         continue;
                     }
-                    this->ensure_spare();
+                    if (
+                        auto stolen = this->steal(idx);
+                        stolen.has_value()
+                        ) {
+                        tele.futures_awaited.store(0, std::memory_order_relaxed);
+                        this->execute_task(std::move(*stolen), TaskProvenance::Helped);
+                        last_progress_ms = detail::now_steady_ms();
+                        continue;
+                    }
                     // Stall watchdog: a helping wait that has executed nothing
                     // and seen no readiness for a long stretch is deadlocked
                     // (the tasks it needs are unclaimable). Hangs must be loud.
@@ -395,6 +376,7 @@ namespace BeanTensor::Threading {
                         const auto now_ms = detail::now_steady_ms();
                         now_ms - last_progress_ms > uint64_t{60000}
                     ) {
+                        tele.status.store(WorkerStatus::Idle, std::memory_order_relaxed);
                         throw ErrorHandling::ThreadPoolStuck("no pool progress for 60s while awaiting a future");
                     }
                     static_cast<void>(f.wait_for(std::chrono::microseconds(100)));
@@ -422,7 +404,6 @@ namespace BeanTensor::Threading {
                 }
                 const auto idx = detail::worker_index < this->deques.size() ? detail::worker_index : size_t{0};
                 auto& tele = this->telemetry[idx];
-                const auto status_guard = HelpStatusGuard{tele};
                 auto last_progress_ms = detail::now_steady_ms();
                 while (true) {
                     auto not_ready = uint32_t{0};
@@ -439,17 +420,26 @@ namespace BeanTensor::Threading {
                         }
                     }
                     if (pending == nullptr) {
+                        tele.futures_awaited.store(0, std::memory_order_relaxed);
                         return;
                     }
                     tele.status.store(WorkerStatus::HelpWaiting, std::memory_order_relaxed);
                     tele.futures_awaited.store(not_ready, std::memory_order_relaxed);
-                    if (auto task = this->claim_for_help(idx)) {
+                    if (auto task = this->pop_own(idx)) {
                         tele.futures_awaited.store(0, std::memory_order_relaxed);
                         this->execute_task(std::move(*task), TaskProvenance::Helped);
                         last_progress_ms = detail::now_steady_ms();
                         continue;
                     }
-                    this->ensure_spare();
+                    if (
+                        auto stolen = this->steal(idx);
+                        stolen.has_value()
+                        ) {
+                        tele.futures_awaited.store(0, std::memory_order_relaxed);
+                        this->execute_task(std::move(*stolen), TaskProvenance::Helped);
+                        last_progress_ms = detail::now_steady_ms();
+                        continue;
+                    }
                     // Stall watchdog: a helping wait that has executed nothing
                     // and seen no readiness for a long stretch is deadlocked
                     // (the tasks it needs are unclaimable). Hangs must be loud.
@@ -457,6 +447,7 @@ namespace BeanTensor::Threading {
                         const auto now_ms = detail::now_steady_ms();
                         now_ms - last_progress_ms > uint64_t{60000}
                     ) {
+                        tele.status.store(WorkerStatus::Idle, std::memory_order_relaxed);
                         throw ErrorHandling::ThreadPoolStuck("no pool progress for 60s while awaiting futures");
                     }
                     static_cast<void>(pending->wait_for(std::chrono::microseconds(100)));
@@ -487,7 +478,7 @@ namespace BeanTensor::Threading {
                     if (this->stop.load()) {
                         throw BeanTensor::ErrorHandling::ThreadPoolStopped("ThreadPool::submit on stopped pool");
                     }
-                    this->deques[target].insert(Task{ [task] { (*task)(); }, priority, this->sequence++, no_pinned_group, detail::current_task_sequence });
+                    this->deques[target].insert(Task{ [task] { (*task)(); }, priority, this->sequence++, no_pinned_group });
                     ++this->queued_count;
                 }
                 {
@@ -558,7 +549,7 @@ namespace BeanTensor::Threading {
                     if (this->stop.load()) {
                         throw BeanTensor::ErrorHandling::ThreadPoolStopped("ThreadPool::submit_to_group on stopped pool");
                     }
-                    this->deques[target].insert(Task{ [task] { (*task)(); }, priority, this->sequence++, group, detail::current_task_sequence });
+                    this->deques[target].insert(Task{ [task] { (*task)(); }, priority, this->sequence++, group });
                     ++this->queued_count;
                 }
                 {
@@ -632,47 +623,6 @@ namespace BeanTensor::Threading {
         };
 
         /**
-         * RAII telemetry for a helping wait: on exit (ready or throw) the
-         * worker shows the status it had before the wait, with no futures
-         * awaited.
-         */
-        struct HelpStatusGuard {
-            explicit HelpStatusGuard(WorkerTelemetry& tele) noexcept
-                : tele(tele), prev_status(tele.status.load(std::memory_order_relaxed)) {
-            }
-            ~HelpStatusGuard() {
-                this->tele.futures_awaited.store(0, std::memory_order_relaxed);
-                this->tele.status.store(this->prev_status, std::memory_order_relaxed);
-            }
-            HelpStatusGuard(const HelpStatusGuard&) = delete;
-            HelpStatusGuard& operator=(const HelpStatusGuard&) = delete;
-            HelpStatusGuard(HelpStatusGuard&&) = delete;
-            HelpStatusGuard& operator=(HelpStatusGuard&&) = delete;
-            WorkerTelemetry& tele;
-            WorkerStatus prev_status;
-        };
-
-        /**
-         * RAII task-stack marker: the running task becomes the innermost one
-         * for the helping-wait eligibility rule; restored on exit.
-         */
-        struct TaskStackGuard {
-            explicit TaskStackGuard(const size_t sequence) : prev_current(detail::current_task_sequence) {
-                detail::task_stack.push_back(sequence);
-                detail::current_task_sequence = sequence;
-            }
-            ~TaskStackGuard() {
-                detail::task_stack.pop_back();
-                detail::current_task_sequence = this->prev_current;
-            }
-            TaskStackGuard(const TaskStackGuard&) = delete;
-            TaskStackGuard& operator=(const TaskStackGuard&) = delete;
-            TaskStackGuard(TaskStackGuard&&) = delete;
-            TaskStackGuard& operator=(TaskStackGuard&&) = delete;
-            size_t prev_current;
-        };
-
-        /**
          * RAII in-flight task accounting: decrements active_tasks on scope exit and,
          * when the last in-flight task finishes and the queues are empty, wakes
          * wait_all() waiters under the sleep mutex.
@@ -703,13 +653,7 @@ namespace BeanTensor::Threading {
          * also observes the counters.
          */
         struct TelemetryRunGuard {
-            TelemetryRunGuard(WorkerTelemetry& tele, const TaskProvenance provenance)
-                : tele(tele), provenance(provenance),
-                  prev_status(tele.status.load(std::memory_order_relaxed)),
-                  prev_pinned_group(tele.pinned_group.load(std::memory_order_relaxed)),
-                  prev_sequence(tele.task_sequence.load(std::memory_order_relaxed)),
-                  prev_priority(tele.task_priority.load(std::memory_order_relaxed)),
-                  prev_start_ms(tele.task_start_ms.load(std::memory_order_relaxed)) {
+            TelemetryRunGuard(WorkerTelemetry& tele, const TaskProvenance provenance) : tele(tele), provenance(provenance) {
             }
             ~TelemetryRunGuard() {
                 this->tele.tasks_completed.fetch_add(1, std::memory_order_relaxed);
@@ -719,14 +663,12 @@ namespace BeanTensor::Threading {
                 if (this->provenance == TaskProvenance::Helped) {
                     this->tele.tasks_helped.fetch_add(1, std::memory_order_relaxed);
                 }
-                // Restore what was showing before this task: Idle for a
-                // top-level task, the outer task's state for a helped one.
                 this->tele.futures_awaited.store(0, std::memory_order_relaxed);
-                this->tele.pinned_group.store(this->prev_pinned_group, std::memory_order_relaxed);
-                this->tele.task_sequence.store(this->prev_sequence, std::memory_order_relaxed);
-                this->tele.task_priority.store(this->prev_priority, std::memory_order_relaxed);
-                this->tele.task_start_ms.store(this->prev_start_ms, std::memory_order_relaxed);
-                this->tele.status.store(this->prev_status, std::memory_order_relaxed);
+                this->tele.pinned_group.store(no_pinned_group, std::memory_order_relaxed);
+                this->tele.task_sequence.store(0, std::memory_order_relaxed);
+                this->tele.task_priority.store(0, std::memory_order_relaxed);
+                this->tele.task_start_ms.store(0, std::memory_order_relaxed);
+                this->tele.status.store(WorkerStatus::Idle, std::memory_order_relaxed);
             }
             TelemetryRunGuard(const TelemetryRunGuard&) = delete;
             TelemetryRunGuard& operator=(const TelemetryRunGuard&) = delete;
@@ -734,11 +676,6 @@ namespace BeanTensor::Threading {
             TelemetryRunGuard& operator=(TelemetryRunGuard&&) = delete;
             WorkerTelemetry& tele;
             TaskProvenance provenance;
-            WorkerStatus prev_status;
-            uint32_t prev_pinned_group;
-            uint64_t prev_sequence;
-            uint32_t prev_priority;
-            uint64_t prev_start_ms;
         };
 
         /**
@@ -758,163 +695,14 @@ namespace BeanTensor::Threading {
                 auto active_guard = ActiveDecrementGuard{*this};
                 const auto idx = detail::worker_index < this->telemetry.size() ? detail::worker_index : size_t{0};
                 auto& tele = this->telemetry[idx];
-                auto run_guard = TelemetryRunGuard{tele, provenance};
                 tele.status.store(status_for(provenance), std::memory_order_relaxed);
                 tele.pinned_group.store(task.pinned_group, std::memory_order_relaxed);
                 tele.task_sequence.store(task.sequence, std::memory_order_relaxed);
                 tele.task_priority.store(static_cast<uint32_t>(task.priority), std::memory_order_relaxed);
                 tele.task_start_ms.store(detail::now_steady_ms(), std::memory_order_relaxed);
-                const auto stack_guard = TaskStackGuard{task.sequence};
+                auto run_guard = TelemetryRunGuard{tele, provenance};
                 task.fn();
             }
-
-        /**
-         * A helping wait runs a queued task inline, on top of the waiting
-         * task's stack, so the queued task must not be one that waits on a
-         * task of that stack (it would wait on a frame beneath it forever).
-         * Only the stack's own submissions qualify: the innermost task's
-         * (what it is waiting for), and a lower stack task's queued before
-         * the innermost one (e.g. the chunks a finalize task waits on, both
-         * submitted by the task beneath it; an earlier sibling does not wait
-         * on a later one). Anything else — including a task queued earlier
-         * by another thread, which may be waiting on this very stack — goes
-         * to a free worker or a spare thread (ensure_spare).
-         * @brief Whether the calling helping wait may run this task inline.
-         */
-        [[nodiscard]] static bool helpable(const Task& task) noexcept {
-            if (detail::current_task_sequence == no_task_sequence
-                || task.parent_sequence == detail::current_task_sequence) {
-                return true;
-            }
-            if (task.parent_sequence == no_task_sequence || task.sequence > detail::current_task_sequence) {
-                return false;
-            }
-            for (const auto seq : detail::task_stack) {
-                if (seq == task.parent_sequence) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /**
-         * Entries a helping wait inspects per deque: bounds the cost of
-         * skipping ineligible tasks in a long queue (a skipped eligible task
-         * is still run by a worker or a spare).
-         */
-        static constexpr size_t help_scan_limit = 64;
-
-        /**
-         * Claim one task a helping wait may run inline (helpable): from the
-         * own deque, then from a victim.
-         */
-        std::optional<Task> claim_for_help(const size_t idx) {
-            if (auto task = this->pop_own(idx, true)) {
-                return task;
-            }
-            return this->steal(idx, true);
-        }
-
-        /**
-         * Called by a helping wait that found nothing it may run inline while
-         * its futures are still pending. If tasks are queued and no worker or
-         * spare is free to take them (every worker is running or waiting),
-         * start a spare thread: it runs queued tasks on its own stack, where
-         * blocking is harmless, and exits after a short idle spell. Bounded
-         * by max_spares; a failed thread start is ignored (the wait goes on).
-         */
-        void ensure_spare() {
-            if (this->stop.load() || this->queued_count.load() == 0) {
-                return;
-            }
-            if (this->idle_workers.load() > 0 || this->idle_spares.load() > 0) {
-                return; // someone free will claim the queued work
-            }
-            const auto lock = std::lock_guard{this->spare_mutex};
-            for (auto it = this->spares.begin(); it != this->spares.end();) {
-                if (it->done->load()) {
-                    it->thread.join();
-                    it = this->spares.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-            if (this->spares.size() >= this->max_spares) {
-                return;
-            }
-            // Counted idle from the start, so concurrent waiters do not
-            // start a spare each before this one claims its first task.
-            ++this->idle_spares;
-            auto done = std::make_shared<std::atomic<bool>>(false);
-            try {
-                this->spares.push_back(Spare{std::thread([this, done] {
-                    this->spare_loop();
-                    done->store(true);
-                }), done});
-            } catch (...) {
-                --this->idle_spares;
-            }
-        }
-
-        /**
-         * A spare's loop: claim the best task from any deque and run it;
-         * exit when the pool stops and drains, or after 50 ms with nothing to
-         * run. Enters counted in idle_spares (see ensure_spare).
-         */
-        void spare_loop() {
-            detail::worker_index = this->deques.size(); // no own deque
-            auto counted_idle = true;
-            auto idle_since = detail::now_steady_ms();
-            while (true) {
-                if (auto task = this->claim_any()) {
-                    if (counted_idle) {
-                        --this->idle_spares;
-                        counted_idle = false;
-                    }
-                    this->execute_task(std::move(*task), TaskProvenance::Stolen);
-                    idle_since = detail::now_steady_ms();
-                    continue;
-                }
-                if (!counted_idle) {
-                    ++this->idle_spares;
-                    counted_idle = true;
-                }
-                if (this->stop.load() && this->queued_count.load() == 0) {
-                    break;
-                }
-                if (detail::now_steady_ms() - idle_since > 50) {
-                    break;
-                }
-                std::unique_lock lock(this->sleep_mutex);
-                this->sleep_cv.wait_for(lock, std::chrono::milliseconds(1), [this] {
-                    return this->stop.load() || this->queued_count.load() > 0;
-                });
-            }
-            if (counted_idle) {
-                --this->idle_spares;
-            }
-        }
-
-        /**
-         * The best task (highest priority, then oldest) of the first
-         * non-empty deque, for spares.
-         */
-        std::optional<Task> claim_any() {
-            for (size_t i = 0; i < this->deques.size(); i++) {
-                auto& deque = this->deques[i];
-                const auto lock = std::lock_guard{this->deque_mutexes[i]};
-                if (deque.empty()) {
-                    continue;
-                }
-                auto it = deque.begin();
-                auto task = std::optional<Task>{std::in_place, std::move(*it)};
-                deque.erase(it);
-                ++this->active_tasks;
-                --this->queued_count;
-                return task;
-            }
-            return std::nullopt;
-        }
 
         /**
          * Pop this worker's best task (multiset begin(): highest priority, then
@@ -925,22 +713,13 @@ namespace BeanTensor::Threading {
          * @param idx The worker's index.
          * @return The claimed task, or nullopt when the own deque is empty.
          */
-        std::optional<Task> pop_own(const size_t idx, const bool helping = false) {
+        std::optional<Task> pop_own(const size_t idx) {
                 auto& deque = this->deques[idx];
                 const auto lock = std::lock_guard{this->deque_mutexes[idx]};
                 if (deque.empty()) {
                     return std::nullopt;
                 }
                 auto it = deque.begin();
-                if (helping) {
-                    size_t scanned = 0;
-                    while (it != deque.end() && !helpable(*it) && ++scanned < help_scan_limit) {
-                        ++it;
-                    }
-                    if (it == deque.end() || !helpable(*it)) {
-                        return std::nullopt;
-                    }
-                }
                 auto task = std::optional<Task>{std::in_place, std::move(*it)};
                 deque.erase(it);
                 ++this->active_tasks;
@@ -964,7 +743,7 @@ namespace BeanTensor::Threading {
          * @param idx The stealing worker's index.
          * @return The stolen task, or nullopt when every other deque is empty.
          */
-        std::optional<Task> steal(const size_t idx, const bool helping = false) {
+        std::optional<Task> steal(const size_t idx) {
                 const auto count = this->deques.size();
                 for (size_t step = 1; step < count; step++) {
                     const auto victim = (idx + step) % count;
@@ -974,17 +753,6 @@ namespace BeanTensor::Threading {
                         continue;
                     }
                     auto it = std::prev(deque.end());
-                    if (helping) {
-                        auto rit = deque.rbegin();
-                        size_t scanned = 0;
-                        while (rit != deque.rend() && !helpable(*rit) && ++scanned < help_scan_limit) {
-                            ++rit;
-                        }
-                        if (rit == deque.rend() || !helpable(*rit)) {
-                            continue;
-                        }
-                        it = std::prev(rit.base());
-                    }
                     auto task = std::optional<Task>{std::in_place, std::move(*it)};
                     deque.erase(it);
                     ++this->active_tasks;
@@ -1005,15 +773,6 @@ namespace BeanTensor::Threading {
         mutable std::mutex sleep_mutex;
         std::condition_variable sleep_cv;
         std::atomic<bool> stop{false};
-        std::atomic<size_t> idle_workers{0}; // workers parked on sleep_cv
-        std::atomic<size_t> idle_spares{0};  // spares starting or with nothing to run
-        struct Spare {
-            std::thread thread;
-            std::shared_ptr<std::atomic<bool>> done;
-        };
-        std::mutex spare_mutex;
-        std::vector<Spare> spares; // joined when done, and at destruction
-        size_t max_spares = 0;
 
     };
 
