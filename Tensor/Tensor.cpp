@@ -950,7 +950,10 @@ namespace BeanTensor::Tensors {
      * The copy is one memcpy for a contiguous view and a stride-honoring
      * gather (gather_view_strided) for a non-contiguous one; the fresh buffer
      * is always contiguous, so offset/strides/is_contiguous are rewritten to
-     * match and the clone's metadata stays self-consistent.
+     * match and the clone's metadata stays self-consistent. This view's own
+     * child views (views of a view) carry offsets and strides into the
+     * parent's buffer, so each is first materialized from the parent the same
+     * way and unlinked from this view.
      * @param parent The dying (or device-moving) tensor the view aliases.
      * @throws ErrorHandling::OutOfMemory CPU clone allocation failed.
      * @throws ErrorHandling::GPUOutOfMemory GPU clone allocation failed (a GPUError subclass).
@@ -958,6 +961,14 @@ namespace BeanTensor::Tensors {
      * @throws ErrorHandling::GPUTaskOnCPUBuild GPU tensor on a CPU-only build.
      */
     void Tensor::notify_child(Tensor* parent) {
+        // Grandchildren first, while this view is untouched: a throw leaves
+        // this view (and every grandchild not yet handled) aliasing the parent.
+        while (!this->children.empty()) {
+            Tensor* const grandchild = this->children.back();
+            grandchild->notify_child(parent);
+            std::erase(grandchild->view_parents, this);
+            this->children.pop_back();
+        }
         const auto elem_bytes = DataTypes::dtype_bytes(this->dtype);
         const auto src_offset_bytes = this->offset * elem_bytes;
         const auto* const src = static_cast<const uint8_t*>(parent->data) + src_offset_bytes;
@@ -1052,11 +1063,6 @@ namespace BeanTensor::Tensors {
         this->is_contiguous = true;
         compute_strides();
         std::erase(this->view_parents, parent);
-        // This view's own children aliased the dying parent's buffer too;
-        // re-point them onto the fresh copy so the chain stays valid.
-        for (const auto& i : this->children) {
-            i->data = this->data;
-        }
     }
 
     /**

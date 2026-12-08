@@ -44,6 +44,7 @@ namespace BeanTensor::Tensors {
         view.kill_gpu_data();
         view.owns_data = false;
         view.data = this->data;
+        view.offset = this->offset; // a contiguous slice view starts past the buffer base
         this->children.emplace_back(&view);
         view.view_parents.emplace_back(this);
         view.wire_node(detail::flatten_g_bridge, *this);

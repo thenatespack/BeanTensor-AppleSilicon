@@ -586,9 +586,10 @@ namespace BeanTensor::Tensors::detail {
             ) {
             throw ErrorHandling::DimensionTooLarge("batch count exceeds the GPU grid.z launch limit (65535)");
         }
-        auto a_data = a.data;
-        auto b_data = b.data;
-        auto c_data = out.data;
+        // A row-slice view starts at its offset, not at the buffer base.
+        void* const a_data = static_cast<uint8_t*>(a.data) + a.offset * DataTypes::dtype_bytes(a.dtype);
+        void* const b_data = static_cast<uint8_t*>(b.data) + b.offset * DataTypes::dtype_bytes(b.dtype);
+        void* const c_data = static_cast<uint8_t*>(out.data) + out.offset * DataTypes::dtype_bytes(out.dtype);
         const auto dtype = a.dtype;
         /**
          * Dispatches one queued matmul onto the dtype's HIP launcher. Raw pointers and dims are captured by value.
